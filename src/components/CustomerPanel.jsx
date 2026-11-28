@@ -1,0 +1,1189 @@
+import React, { useState, useMemo } from 'react';
+import {
+  ShoppingCart,
+  Bell,
+  Sparkles,
+  Droplets,
+  UserRoundCheck,
+  Clock,
+  CheckCircle2,
+  Receipt,
+  Search,
+  Plus,
+  Minus,
+  X,
+  ArrowLeft,
+  CreditCard,
+  Banknote,
+  Utensils,
+  Printer,
+  Home,
+  UtensilsCrossed,
+  ClipboardList,
+  Star,
+  Trash2,
+  MessageSquarePlus,
+  ChefHat
+} from 'lucide-react';
+import { playChime, notifyBrowser } from '../hooks/useScanQ';
+import { QRCodeSVG } from 'qrcode.react';
+
+const ORDER_STEPS = [
+  { key: 'placed', label: 'Order Placed' },
+  { key: 'received', label: 'In Kitchen' },
+  { key: 'preparing', label: 'Preparing' },
+  { key: 'ready', label: 'Ready for Delivery' },
+  { key: 'delivered', label: 'Delivered' }
+];
+
+const DISH_EMOJI = {
+  'cat-roti': '🫓',
+  'cat-sabzi': '🍛',
+  'cat-fastfood': '🍔',
+  'cat-drinks': '🥤',
+  'cat-dessert': '🍨'
+};
+
+function ScanQLogo({ size = 'md' }) {
+  return (
+    <div className="flex items-center gap-2">
+      <div
+        className={`flex items-center justify-center rounded-xl bg-orange-500 text-white shadow-sm ${
+          size === 'sm' ? 'h-8 w-8' : 'h-9 w-9'
+        }`}
+      >
+        <ChefHat className={size === 'sm' ? 'h-4 w-4' : 'h-5 w-5'} />
+      </div>
+      <div className="leading-none">
+        <span className="text-lg font-extrabold tracking-tight text-white">
+          Scan<span className="text-orange-400">Q</span>
+        </span>
+        <p className="text-[9px] font-medium text-slate-400">Scan. Order. Enjoy.</p>
+      </div>
+    </div>
+  );
+}
+
+export default function CustomerPanel({
+  tableNumber,
+  state,
+  navigate,
+  placeOrder,
+  sendServiceRequest,
+  submitFeedback,
+  lastEvent
+}) {
+  // Bottom nav tabs: 'home' | 'menu' | 'orders' | 'staff' | 'feedback'
+  const [activeTab, setActiveTab] = useState('home');
+  const [activeCategory, setActiveCategory] = useState('all');
+  const [search, setSearch] = useState('');
+  const [cart, setCart] = useState({});
+  const [itemNotes, setItemNotes] = useState({});
+  const [selectedDish, setSelectedDish] = useState(null);
+  const [dishQty, setDishQty] = useState(1);
+  const [dishNote, setDishNote] = useState('');
+
+  const [customerNote, setCustomerNote] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState('online');
+  const [cartOpen, setCartOpen] = useState(false);
+
+  const [orderFilter, setOrderFilter] = useState('all'); // 'all' | 'active' | 'completed'
+  const [justPlacedOrder, setJustPlacedOrder] = useState(null);
+  const [billOrder, setBillOrder] = useState(null);
+
+  // Staff Call state
+  const [selectedService, setSelectedService] = useState('call_waiter');
+  const [otherServiceText, setOtherServiceText] = useState('');
+  const [sendingService, setSendingService] = useState(false);
+
+  // Feedback state
+  const [rating, setRating] = useState(5);
+  const [feedbackComment, setFeedbackComment] = useState('');
+  const [feedbackSent, setFeedbackSent] = useState(false);
+
+  const [toast, setToast] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  // Real-time SSE notifications
+  React.useEffect(() => {
+    if (!lastEvent) return;
+    const { type, payload } = lastEvent;
+    if (type === 'order_updated' && payload?.tableNumber === tableNumber) {
+      playChime('alert');
+      const etaText = payload.etaMinutes ? ` (ETA: ~${payload.etaMinutes} min)` : '';
+      const msg = `Order ${payload.id}: ${payload.orderStatus.toUpperCase()}${etaText}`;
+      setToast({ title: 'Kitchen Live Update', message: msg, tone: 'orange' });
+      notifyBrowser('ScanQ Order Update', msg);
+    } else if (type === 'payment_confirmed') {
+      const match =
+        payload?.tableNumber === tableNumber ||
+        (Array.isArray(payload?.updated) && payload.updated.some((o) => o.tableNumber === tableNumber));
+      if (match) {
+        playChime('success');
+        const msg = 'Payment confirmed by Counter! Your Digital Bill is ready.';
+        setToast({ title: 'Payment Confirmed 🟢', message: msg, tone: 'emerald' });
+        notifyBrowser('ScanQ Bill Ready', msg);
+      }
+    } else if (type === 'service_resolved' && payload?.tableNumber === tableNumber) {
+      playChime('success');
+      setToast({
+        title: 'Staff Update',
+        message: `Your request (${payload.label}) has been attended!`,
+        tone: 'emerald'
+      });
+    }
+  }, [lastEvent, tableNumber]);
+
+  React.useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 5000);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  const hotel = state?.hotel || {
+    name: 'Royal Spice Kitchen & Lounge',
+    tagline: 'Great Food. Great Mood.',
+    currency: '₹',
+    gstPercent: 5
+  };
+  const categories = state?.categories || [];
+  const menu = state?.menu || [];
+
+  const tableOrders = useMemo(
+    () => (state?.orders || []).filter((o) => o.tableNumber === tableNumber),
+    [state?.orders, tableNumber]
+  );
+
+  const filteredOrders = useMemo(() => {
+    if (orderFilter === 'active') return tableOrders.filter((o) => o.orderStatus !== 'delivered');
+    if (orderFilter === 'completed') return tableOrders.filter((o) => o.orderStatus === 'delivered');
+    return tableOrders;
+  }, [tableOrders, orderFilter]);
+
+  const filteredMenu = useMemo(() => {
+    return menu.filter((item) => {
+      if (activeCategory !== 'all' && item.categoryId !== activeCategory) return false;
+      if (search.trim() && !item.name.toLowerCase().includes(search.trim().toLowerCase())) return false;
+      return true;
+    });
+  }, [menu, activeCategory, search]);
+
+  const cartItems = useMemo(() => {
+    return Object.entries(cart)
+      .filter(([, qty]) => qty > 0)
+      .map(([id, qty]) => {
+        const item = menu.find((m) => m.id === id);
+        return item ? { ...item, qty, note: itemNotes[id] || '' } : null;
+      })
+      .filter(Boolean);
+  }, [cart, menu, itemNotes]);
+
+  const cartCount = cartItems.reduce((s, i) => s + i.qty, 0);
+  const subtotal = cartItems.reduce((s, i) => s + i.price * i.qty, 0);
+  const gstAmount = Math.round((subtotal * (hotel.gstPercent || 0)) / 100);
+  const grandTotal = subtotal + gstAmount;
+
+  const updateQty = (id, delta) => {
+    setCart((prev) => ({
+      ...prev,
+      [id]: Math.max(0, (prev[id] || 0) + delta)
+    }));
+  };
+
+  const openDishDetail = (item) => {
+    setSelectedDish(item);
+    setDishQty(cart[item.id] || 1);
+    setDishNote(itemNotes[item.id] || '');
+  };
+
+  const addDishFromDetail = () => {
+    if (!selectedDish) return;
+    setCart((prev) => ({ ...prev, [selectedDish.id]: dishQty }));
+    if (dishNote.trim()) {
+      setItemNotes((prev) => ({ ...prev, [selectedDish.id]: dishNote.trim() }));
+    }
+    setSelectedDish(null);
+    playChime('success');
+  };
+
+  const handlePlaceOrder = async () => {
+    if (cartItems.length === 0 || submitting) return;
+    setSubmitting(true);
+    try {
+      const combinedNotes = [
+        customerNote.trim(),
+        ...cartItems.filter((i) => i.note).map((i) => `${i.name}: ${i.note}`)
+      ]
+        .filter(Boolean)
+        .join(' | ');
+
+      const order = await placeOrder({
+        tableNumber,
+        items: cartItems.map((i) => ({ id: i.id, name: i.name, price: i.price, qty: i.qty })),
+        paymentMethod,
+        customerNote: combinedNotes
+      });
+
+      setCart({});
+      setItemNotes({});
+      setCustomerNote('');
+      setCartOpen(false);
+      setJustPlacedOrder(order);
+      setActiveTab('orders');
+      playChime('success');
+
+      if (order.billGenerated) {
+        setToast({
+          title: 'Payment Successful 🟢',
+          message: `Order ${order.id} placed & Digital Bill ready!`,
+          tone: 'emerald'
+        });
+      } else {
+        setToast({
+          title: 'Order Placed!',
+          message: `Order ${order.id} sent to kitchen.`,
+          tone: 'orange'
+        });
+      }
+    } catch (e) {
+      setToast({ title: 'Error', message: e.message, tone: 'red' });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSendStaffRequest = async () => {
+    if (selectedService === 'extra_food') {
+      setActiveTab('menu');
+      return;
+    }
+    setSendingService(true);
+    try {
+      await sendServiceRequest({
+        tableNumber,
+        type: selectedService,
+        message: selectedService === 'other' && otherServiceText.trim() ? otherServiceText.trim() : undefined
+      });
+      playChime('alert');
+      setOtherServiceText('');
+      setToast({
+        title: 'Request Sent to Staff!',
+        message: `Table #${tableNumber} request received.`,
+        tone: 'emerald'
+      });
+    } catch (e) {
+      setToast({ title: 'Error', message: e.message, tone: 'red' });
+    } finally {
+      setSendingService(false);
+    }
+  };
+
+  const handleFeedbackSubmit = async (e) => {
+    e.preventDefault();
+    try {
+      await submitFeedback({
+        tableNumber,
+        rating,
+        comment: feedbackComment
+      });
+      setFeedbackSent(true);
+      setFeedbackComment('');
+      playChime('success');
+      setToast({ title: 'Thank You!', message: 'Your feedback helps us improve.', tone: 'emerald' });
+    } catch (err) {
+      setToast({ title: 'Error', message: err.message, tone: 'red' });
+    }
+  };
+
+  const enableNotifications = async () => {
+    if ('Notification' in window) {
+      const perm = await Notification.requestPermission();
+      if (perm === 'granted') {
+        setToast({ title: 'Notifications Enabled', message: 'You will get live kitchen alerts!', tone: 'emerald' });
+      }
+    }
+  };
+
+  return (
+    <div className="mx-auto min-h-screen max-w-md bg-[#FFFBF7] pb-24 shadow-2xl">
+      {/* Dark Charcoal Header (Matches ScanQ Mockup) */}
+      <header className="sticky top-0 z-30 bg-[#141414] px-4 py-3 text-white shadow-md">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <button
+              onClick={() => (activeTab === 'home' ? navigate('/') : setActiveTab('home'))}
+              className="rounded-lg bg-white/10 p-1.5 text-slate-200 hover:bg-white/20"
+              title="Back"
+            >
+              <ArrowLeft className="h-4 w-4" />
+            </button>
+            <ScanQLogo size="sm" />
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span className="rounded-full bg-orange-500/20 px-2.5 py-1 text-[11px] font-bold text-orange-300 border border-orange-500/40">
+              Table #{tableNumber}
+            </span>
+            <button
+              onClick={enableNotifications}
+              className="rounded-full bg-white/10 p-2 text-orange-400 hover:bg-white/20"
+              title="Notifications"
+            >
+              <Bell className="h-4 w-4" />
+            </button>
+            <button
+              onClick={() => setCartOpen(true)}
+              className="relative rounded-full bg-white/10 p-2 text-white hover:bg-white/20"
+              title="View Cart"
+            >
+              <ShoppingCart className="h-4 w-4" />
+              {cartCount > 0 && (
+                <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-orange-500 text-[10px] font-extrabold text-white">
+                  {cartCount}
+                </span>
+              )}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Floating Toast */}
+      {toast && (
+        <div className="fixed left-1/2 top-16 z-50 w-[92%] max-w-sm -translate-x-1/2">
+          <div
+            className={`flex items-start justify-between gap-2 rounded-2xl border p-3 shadow-xl ${
+              toast.tone === 'emerald'
+                ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                : toast.tone === 'red'
+                ? 'border-red-300 bg-red-50 text-red-900'
+                : 'border-orange-300 bg-orange-50 text-orange-950'
+            }`}
+          >
+            <div>
+              <p className="text-xs font-extrabold">{toast.title}</p>
+              <p className="mt-0.5 text-xs">{toast.message}</p>
+            </div>
+            <button onClick={() => setToast(null)} className="opacity-60 hover:opacity-100">
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 1: HOME / WELCOME PAGE */}
+      {activeTab === 'home' && (
+        <div>
+          {/* Warm Dark Restaurant Hero */}
+          <div className="relative overflow-hidden bg-gradient-to-b from-[#1A120B] via-[#2B1B10] to-[#141414] px-5 pb-10 pt-8 text-center text-white">
+            <div className="mx-auto inline-flex items-center gap-1.5 rounded-full border border-orange-400/40 bg-orange-500/20 px-3.5 py-1 text-xs font-bold text-orange-300">
+              📍 Sitting at Table No. {tableNumber}
+            </div>
+            <h1 className="mt-4 text-2xl font-extrabold leading-tight">
+              Welcome to <br />
+              <span className="text-orange-400">{hotel.name}</span>
+            </h1>
+            <p className="mt-2 text-xs text-slate-300">{hotel.tagline}</p>
+
+            {/* Food Showcase Circle */}
+            <div className="mx-auto mt-6 flex h-32 w-32 items-center justify-center rounded-full border-4 border-orange-400/30 bg-gradient-to-tr from-orange-500/30 to-amber-300/20 text-6xl shadow-2xl">
+              🍛
+            </div>
+          </div>
+
+          {/* White Rounded Sheet */}
+          <div className="-mt-5 rounded-t-3xl bg-[#FFFBF7] px-5 pt-6">
+            {/* 3 Quick Action Circles (Matches Image 2) */}
+            <div className="grid grid-cols-3 gap-3">
+              <button
+                onClick={() => setActiveTab('menu')}
+                className="flex flex-col items-center rounded-2xl border border-slate-100 bg-white p-3.5 shadow-xs transition active:scale-95"
+              >
+                <div className="flex h-11 w-11 items-center justify-center rounded-full bg-orange-100 text-orange-600">
+                  <UtensilsCrossed className="h-5 w-5" />
+                </div>
+                <span className="mt-2 text-xs font-bold text-slate-800">View Menu</span>
+              </button>
+
+              <button
+                onClick={() => setActiveTab('staff')}
+                className="flex flex-col items-center rounded-2xl border border-slate-100 bg-white p-3.5 shadow-xs transition active:scale-95"
+              >
+                <div className="flex h-11 w-11 items-center justify-center rounded-full bg-orange-100 text-orange-600">
+                  <UserRoundCheck className="h-5 w-5" />
+                </div>
+                <span className="mt-2 text-xs font-bold text-slate-800">Call Staff</span>
+              </button>
+
+              <button
+                onClick={() => setActiveTab('feedback')}
+                className="flex flex-col items-center rounded-2xl border border-slate-100 bg-white p-3.5 shadow-xs transition active:scale-95"
+              >
+                <div className="flex h-11 w-11 items-center justify-center rounded-full bg-orange-100 text-orange-600">
+                  <Star className="h-5 w-5" />
+                </div>
+                <span className="mt-2 text-xs font-bold text-slate-800">Give Feedback</span>
+              </button>
+            </div>
+
+            {/* Big Orange Start Ordering CTA */}
+            <button
+              onClick={() => setActiveTab('menu')}
+              className="mt-5 flex w-full items-center justify-center gap-2 rounded-full bg-orange-500 py-3.5 text-sm font-extrabold text-white shadow-lg shadow-orange-500/30 transition hover:bg-orange-600 active:scale-[0.98]"
+            >
+              Start Ordering →
+            </button>
+
+            {/* Quick Active Order Banner if any */}
+            {tableOrders.length > 0 && (
+              <div
+                onClick={() => setActiveTab('orders')}
+                className="mt-5 flex cursor-pointer items-center justify-between rounded-2xl border border-orange-200 bg-orange-50 p-4"
+              >
+                <div>
+                  <p className="text-xs font-extrabold text-orange-800">
+                    Active Orders on Table #{tableNumber}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-orange-700">
+                    Tap to track live kitchen status & bill
+                  </p>
+                </div>
+                <span className="rounded-full bg-orange-500 px-3 py-1 text-xs font-bold text-white">
+                  Track ({tableOrders.length})
+                </span>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: MENU & ADD TO CART */}
+      {activeTab === 'menu' && (
+        <div className="px-4 pt-4">
+          {/* Search Bar */}
+          <div className="relative">
+            <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search for dishes..."
+              className="w-full rounded-2xl border border-slate-200 bg-white py-2.5 pl-10 pr-4 text-sm shadow-2xs focus:border-orange-400 focus:outline-none"
+            />
+          </div>
+
+          {/* Category Pills */}
+          <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
+            <button
+              onClick={() => setActiveCategory('all')}
+              className={`shrink-0 rounded-full px-4 py-1.5 text-xs font-bold transition ${
+                activeCategory === 'all'
+                  ? 'bg-orange-500 text-white shadow-xs'
+                  : 'border border-slate-200 bg-white text-slate-700'
+              }`}
+            >
+              All
+            </button>
+            {categories.map((cat) => (
+              <button
+                key={cat.id}
+                onClick={() => setActiveCategory(cat.id)}
+                className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
+                  activeCategory === cat.id
+                    ? 'bg-orange-500 text-white shadow-xs'
+                    : 'border border-slate-200 bg-white text-slate-700'
+                }`}
+              >
+                {cat.icon} {cat.name}
+              </button>
+            ))}
+          </div>
+
+          {/* Menu Grid (2-column compact cards matching Image 1) */}
+          <div className="mt-4 grid grid-cols-2 gap-3">
+            {filteredMenu.map((item) => {
+              const qty = cart[item.id] || 0;
+              const emoji = DISH_EMOJI[item.categoryId] || '🍽️';
+              return (
+                <div
+                  key={item.id}
+                  className={`flex flex-col justify-between rounded-2xl border border-slate-100 bg-white p-3 shadow-xs ${
+                    !item.available ? 'opacity-50' : ''
+                  }`}
+                >
+                  <div onClick={() => item.available && openDishDetail(item)} className="cursor-pointer">
+                    <div className="relative flex h-24 items-center justify-center rounded-xl bg-gradient-to-br from-orange-50 to-amber-100 text-4xl">
+                      {emoji}
+                      <span
+                        className={`absolute left-2 top-2 h-3 w-3 rounded-xs border ${
+                          item.veg ? 'border-emerald-600 bg-emerald-500' : 'border-red-600 bg-red-500'
+                        }`}
+                      />
+                    </div>
+                    <h3 className="mt-2.5 line-clamp-1 text-xs font-extrabold text-slate-900">{item.name}</h3>
+                    <div className="mt-0.5 flex items-center gap-1 text-[10px] text-amber-500 font-bold">
+                      ★ 4.8 <span className="text-slate-400 font-normal">• Tap for details</span>
+                    </div>
+                  </div>
+
+                  <div className="mt-2.5 flex items-center justify-between">
+                    <span className="text-sm font-extrabold text-slate-900">
+                      {hotel.currency}
+                      {item.price}
+                    </span>
+
+                    {!item.available ? (
+                      <span className="text-[10px] font-bold text-slate-400">Sold out</span>
+                    ) : qty === 0 ? (
+                      <button
+                        onClick={() => updateQty(item.id, 1)}
+                        className="flex h-7 w-7 items-center justify-center rounded-full bg-orange-500 text-white shadow-xs hover:bg-orange-600"
+                      >
+                        <Plus className="h-4 w-4" />
+                      </button>
+                    ) : (
+                      <div className="flex items-center gap-1.5 rounded-full bg-orange-500 px-2 py-1 text-white">
+                        <button onClick={() => updateQty(item.id, -1)}>
+                          <Minus className="h-3 w-3" />
+                        </button>
+                        <span className="text-xs font-bold">{qty}</span>
+                        <button onClick={() => updateQty(item.id, 1)}>
+                          <Plus className="h-3 w-3" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: LIVE ORDER TRACKING & HISTORY */}
+      {activeTab === 'orders' && (
+        <div className="px-4 pt-4 space-y-4">
+          {/* Order Placed Celebration Banner (if just ordered) */}
+          {justPlacedOrder && (
+            <div className="rounded-3xl border border-emerald-200 bg-white p-5 text-center shadow-sm">
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500 text-white shadow-md">
+                <CheckCircle2 className="h-8 w-8" />
+              </div>
+              <h2 className="mt-3 text-lg font-extrabold text-slate-900">Order Placed Successfully!</h2>
+              <p className="mt-1 text-xs text-slate-500">
+                Order No. <span className="font-bold text-slate-800">{justPlacedOrder.id}</span> • Table No.{' '}
+                {tableNumber}
+              </p>
+              <button
+                onClick={() => setJustPlacedOrder(null)}
+                className="mt-3 rounded-full bg-orange-500 px-5 py-2 text-xs font-bold text-white"
+              >
+                Track Live Below
+              </button>
+            </div>
+          )}
+
+          {/* Filter Pills: All / Active / Completed */}
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-extrabold text-slate-900">My Orders</h2>
+            <div className="flex gap-1.5 rounded-full bg-slate-200/70 p-1 text-[11px] font-bold">
+              {['all', 'active', 'completed'].map((f) => (
+                <button
+                  key={f}
+                  onClick={() => setOrderFilter(f)}
+                  className={`rounded-full px-3 py-1 capitalize transition ${
+                    orderFilter === f ? 'bg-orange-500 text-white' : 'text-slate-600'
+                  }`}
+                >
+                  {f}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {filteredOrders.length === 0 ? (
+            <div className="rounded-3xl border border-dashed border-slate-300 bg-white p-8 text-center">
+              <ClipboardList className="mx-auto h-10 w-10 text-slate-300" />
+              <p className="mt-2 text-sm font-bold text-slate-700">No orders found</p>
+              <button
+                onClick={() => setActiveTab('menu')}
+                className="mt-3 rounded-full bg-orange-500 px-5 py-2 text-xs font-bold text-white"
+              >
+                Browse Menu
+              </button>
+            </div>
+          ) : (
+            filteredOrders.map((order) => {
+              const stepIdx = ORDER_STEPS.findIndex((s) => s.key === order.orderStatus);
+              const isPaid = order.paymentStatus === 'paid';
+              return (
+                <div key={order.id} className="rounded-3xl border border-slate-200 bg-white p-4 shadow-xs">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <span className="text-sm font-extrabold text-slate-900">{order.id}</span>
+                      <p className="text-[11px] text-slate-500">
+                        {new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} •{' '}
+                        {order.paymentMethod.replaceAll('_', ' ')}
+                      </p>
+                    </div>
+                    <span
+                      className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${
+                        isPaid ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'
+                      }`}
+                    >
+                      {isPaid ? '🟢 Paid' : '🔴 Due'}
+                    </span>
+                  </div>
+
+                  {/* ETA Highlight */}
+                  {order.etaMinutes && order.orderStatus !== 'delivered' && (
+                    <div className="mt-3 flex items-center gap-2 rounded-xl bg-orange-50 px-3 py-2 text-xs font-bold text-orange-800">
+                      <Clock className="h-4 w-4 text-orange-500" />
+                      Arriving in ~{order.etaMinutes} minutes
+                    </div>
+                  )}
+
+                  {/* Vertical Timeline (Matches Image 1 & 2) */}
+                  <div className="mt-4 space-y-2.5 border-l-2 border-slate-200 pl-4">
+                    {ORDER_STEPS.map((step, idx) => {
+                      const done = idx <= stepIdx;
+                      const current = idx === stepIdx;
+                      return (
+                        <div key={step.key} className="relative flex items-center justify-between">
+                          <span
+                            className={`absolute -left-[23px] flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-bold ${
+                              done ? 'bg-emerald-500 text-white' : 'bg-slate-200 text-slate-400'
+                            }`}
+                          >
+                            {done ? '✓' : ''}
+                          </span>
+                          <span
+                            className={`text-xs ${
+                              current
+                                ? 'font-extrabold text-orange-600'
+                                : done
+                                ? 'font-semibold text-slate-800'
+                                : 'text-slate-400'
+                            }`}
+                          >
+                            {step.label}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Items Summary */}
+                  <div className="mt-4 border-t border-slate-100 pt-3 text-xs text-slate-700">
+                    {order.items.map((it, i) => (
+                      <div key={i} className="flex justify-between py-0.5">
+                        <span>
+                          {it.qty} × {it.name}
+                        </span>
+                        <span className="font-semibold">
+                          {hotel.currency}
+                          {it.price * it.qty}
+                        </span>
+                      </div>
+                    ))}
+                    <div className="mt-2 flex justify-between border-t border-dashed border-slate-200 pt-2 text-sm font-extrabold text-slate-900">
+                      <span>Total (incl. GST)</span>
+                      <span>
+                        {hotel.currency}
+                        {order.total}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="mt-3">
+                    {order.billGenerated ? (
+                      <button
+                        onClick={() => setBillOrder(order)}
+                        className="flex w-full items-center justify-center gap-2 rounded-full bg-emerald-600 py-2.5 text-xs font-bold text-white shadow-xs"
+                      >
+                        <Receipt className="h-4 w-4" /> View Digital Bill
+                      </button>
+                    ) : (
+                      <div className="rounded-xl bg-red-50 px-3 py-2 text-center text-[11px] font-semibold text-red-700">
+                        Bill unlocks after Counter confirms payment.
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      )}
+
+      {/* TAB 4: CALL STAFF (2x3 Grid matching Image 1 & 2) */}
+      {activeTab === 'staff' && (
+        <div className="px-4 pt-5">
+          <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs">
+            <h2 className="text-center text-base font-extrabold text-slate-900">What do you need?</h2>
+            <p className="mt-1 text-center text-xs text-slate-500">
+              Select an option for Table #{tableNumber}
+            </p>
+
+            <div className="mt-4 grid grid-cols-2 gap-3">
+              {[
+                { id: 'water', label: 'Water Bottle', icon: Droplets, color: 'text-sky-500 bg-sky-50' },
+                { id: 'extra_plates', label: 'Extra Plates', icon: Utensils, color: 'text-slate-600 bg-slate-100' },
+                { id: 'call_waiter', label: 'Call Waiter', icon: UserRoundCheck, color: 'text-orange-500 bg-orange-50' },
+                { id: 'clean_table', label: 'Table Cleaning', icon: Sparkles, color: 'text-amber-500 bg-amber-50' },
+                { id: 'extra_food', label: 'Extra Food Item', icon: UtensilsCrossed, color: 'text-emerald-600 bg-emerald-50' },
+                { id: 'other', label: 'Other Request', icon: MessageSquarePlus, color: 'text-purple-600 bg-purple-50' }
+              ].map((opt) => {
+                const Icon = opt.icon;
+                const active = selectedService === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    onClick={() => setSelectedService(opt.id)}
+                    className={`flex flex-col items-center rounded-2xl border p-4 transition ${
+                      active
+                        ? 'border-orange-500 bg-orange-50/70 ring-2 ring-orange-500/20'
+                        : 'border-slate-200 bg-white hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className={`flex h-11 w-11 items-center justify-center rounded-full ${opt.color}`}>
+                      <Icon className="h-5 w-5" />
+                    </div>
+                    <span className="mt-2 text-xs font-bold text-slate-800">{opt.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {selectedService === 'other' && (
+              <input
+                type="text"
+                value={otherServiceText}
+                onChange={(e) => setOtherServiceText(e.target.value)}
+                placeholder="Type what you need (e.g. Tissue, Spoon, Salt)..."
+                className="mt-3 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-xs focus:border-orange-400 focus:outline-none"
+              />
+            )}
+
+            <button
+              onClick={handleSendStaffRequest}
+              disabled={sendingService}
+              className="mt-5 w-full rounded-full bg-orange-500 py-3.5 text-sm font-extrabold text-white shadow-md hover:bg-orange-600 disabled:opacity-50"
+            >
+              {selectedService === 'extra_food'
+                ? 'Go to Menu →'
+                : sendingService
+                ? 'Sending...'
+                : 'Send Request'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 5: FEEDBACK (Matches Image 1 & 2) */}
+      {activeTab === 'feedback' && (
+        <div className="px-4 pt-5">
+          <form onSubmit={handleFeedbackSubmit} className="rounded-3xl border border-slate-200 bg-white p-5 text-center shadow-xs">
+            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-orange-100 text-4xl">
+              👨‍🍳
+            </div>
+            <h2 className="mt-3 text-base font-extrabold text-slate-900">Rate Your Experience</h2>
+            <p className="mt-1 text-xs text-slate-500">How was your dining experience at Table #{tableNumber}?</p>
+
+            {/* 5-Star Interactive Rating */}
+            <div className="mt-4 flex justify-center gap-2">
+              {[1, 2, 3, 4, 5].map((star) => (
+                <button
+                  type="button"
+                  key={star}
+                  onClick={() => {
+                    setRating(star);
+                    setFeedbackSent(false);
+                  }}
+                  className="transition active:scale-90"
+                >
+                  <Star
+                    className={`h-8 w-8 ${
+                      star <= rating ? 'fill-amber-400 text-amber-400' : 'text-slate-300'
+                    }`}
+                  />
+                </button>
+              ))}
+            </div>
+
+            <textarea
+              rows={3}
+              value={feedbackComment}
+              onChange={(e) => setFeedbackComment(e.target.value)}
+              placeholder="Tell us more about your experience or any suggestions..."
+              className="mt-4 w-full rounded-2xl border border-slate-200 p-3 text-xs focus:border-orange-400 focus:outline-none"
+            />
+
+            <button
+              type="submit"
+              className="mt-4 w-full rounded-full bg-orange-500 py-3 text-sm font-extrabold text-white shadow-md hover:bg-orange-600"
+            >
+              Submit Feedback
+            </button>
+
+            {feedbackSent && (
+              <p className="mt-3 text-xs font-bold text-emerald-600">
+                😊 Thank you! Your feedback has been submitted.
+              </p>
+            )}
+          </form>
+        </div>
+      )}
+
+      {/* Floating Cart Bar on Menu Tab */}
+      {cartCount > 0 && !cartOpen && activeTab === 'menu' && (
+        <div className="fixed bottom-20 left-1/2 z-30 w-[92%] max-w-md -translate-x-1/2 px-2">
+          <button
+            onClick={() => setCartOpen(true)}
+            className="flex w-full items-center justify-between rounded-full bg-[#141414] px-5 py-3 text-white shadow-xl"
+          >
+            <div className="text-left">
+              <p className="text-[11px] text-slate-300">{cartCount} item(s) added</p>
+              <p className="text-sm font-extrabold">
+                {hotel.currency}
+                {grandTotal}
+              </p>
+            </div>
+            <span className="rounded-full bg-orange-500 px-4 py-1.5 text-xs font-extrabold text-white">
+              View Cart →
+            </span>
+          </button>
+        </div>
+      )}
+
+      {/* Fixed Bottom Navigation Bar (Matches Mockup) */}
+      <nav className="no-print fixed bottom-0 left-1/2 z-40 flex w-full max-w-md -translate-x-1/2 items-center justify-around border-t border-slate-200 bg-white px-2 py-2 shadow-lg">
+        {[
+          { id: 'home', label: 'Home', icon: Home },
+          { id: 'menu', label: 'Menu', icon: UtensilsCrossed },
+          { id: 'orders', label: 'Orders', icon: ClipboardList },
+          { id: 'staff', label: 'Call Staff', icon: UserRoundCheck },
+          { id: 'feedback', label: 'Feedback', icon: Star }
+        ].map((nav) => {
+          const Icon = nav.icon;
+          const active = activeTab === nav.id;
+          return (
+            <button
+              key={nav.id}
+              onClick={() => setActiveTab(nav.id)}
+              className={`flex flex-col items-center gap-0.5 rounded-xl px-3 py-1 transition ${
+                active ? 'text-orange-500' : 'text-slate-400 hover:text-slate-600'
+              }`}
+            >
+              <Icon className="h-5 w-5" />
+              <span className="text-[10px] font-bold">{nav.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Dish Detail Sheet (Screen 3 from Image 1) */}
+      {selectedDish && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center">
+          <div className="w-full max-w-md rounded-t-3xl bg-white p-5 sm:rounded-3xl">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-orange-600">Dish Details</span>
+              <button onClick={() => setSelectedDish(null)} className="rounded-full bg-slate-100 p-1.5">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-3 flex h-40 items-center justify-center rounded-2xl bg-gradient-to-br from-orange-100 to-amber-50 text-7xl">
+              {DISH_EMOJI[selectedDish.categoryId] || '🍽️'}
+            </div>
+
+            <h3 className="mt-4 text-lg font-extrabold text-slate-900">{selectedDish.name}</h3>
+            <p className="text-xs font-bold text-amber-500">★ 4.8 (1.2k reviews)</p>
+            {selectedDish.description && (
+              <p className="mt-1.5 text-xs text-slate-500">{selectedDish.description}</p>
+            )}
+
+            <div className="mt-4 flex items-center justify-between">
+              <span className="text-xl font-extrabold text-slate-900">
+                {hotel.currency}
+                {selectedDish.price}
+              </span>
+              <div className="flex items-center gap-3 rounded-full border border-slate-200 px-3 py-1.5">
+                <button onClick={() => setDishQty((q) => Math.max(1, q - 1))}>
+                  <Minus className="h-4 w-4" />
+                </button>
+                <span className="text-sm font-extrabold">{dishQty}</span>
+                <button onClick={() => setDishQty((q) => q + 1)}>
+                  <Plus className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-4">
+              <label className="text-xs font-bold text-slate-700">Add Special Instructions</label>
+              <input
+                type="text"
+                value={dishNote}
+                onChange={(e) => setDishNote(e.target.value)}
+                placeholder="e.g. Less spicy, no onion..."
+                className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-orange-400 focus:outline-none"
+              />
+            </div>
+
+            <button
+              onClick={addDishFromDetail}
+              className="mt-4 w-full rounded-full bg-orange-500 py-3.5 text-sm font-extrabold text-white shadow-md hover:bg-orange-600"
+            >
+              Add to Cart • {hotel.currency}
+              {selectedDish.price * dishQty}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Cart & 3 Payment Options Modal */}
+      {cartOpen && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center">
+          <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-white p-5 sm:rounded-3xl">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-base font-extrabold text-slate-900">Your Cart ({cartCount})</h3>
+              <button onClick={() => setCartOpen(false)} className="rounded-full bg-slate-100 p-1.5">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {cartItems.length === 0 ? (
+              <div className="py-10 text-center text-sm text-slate-500">Your cart is empty.</div>
+            ) : (
+              <>
+                <div className="mt-4 space-y-3">
+                  {cartItems.map((it) => (
+                    <div key={it.id} className="flex items-center justify-between rounded-2xl border border-slate-100 p-2.5">
+                      <div className="flex items-center gap-2.5">
+                        <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-orange-50 text-xl">
+                          {DISH_EMOJI[it.categoryId] || '🍽️'}
+                        </div>
+                        <div>
+                          <p className="text-xs font-extrabold text-slate-900">{it.name}</p>
+                          <p className="text-xs font-bold text-slate-500">
+                            {hotel.currency}
+                            {it.price}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 rounded-full border border-slate-200 px-2 py-1">
+                          <button onClick={() => updateQty(it.id, -1)}>
+                            <Minus className="h-3 w-3" />
+                          </button>
+                          <span className="text-xs font-bold">{it.qty}</span>
+                          <button onClick={() => updateQty(it.id, 1)}>
+                            <Plus className="h-3 w-3" />
+                          </button>
+                        </div>
+                        <button
+                          onClick={() => updateQty(it.id, -it.qty)}
+                          className="text-red-500 hover:text-red-600"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="mt-4">
+                  <input
+                    type="text"
+                    value={customerNote}
+                    onChange={(e) => setCustomerNote(e.target.value)}
+                    placeholder="Kitchen note (optional)..."
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                  />
+                </div>
+
+                {/* 3 Payment Options */}
+                <div className="mt-4 space-y-2">
+                  <p className="text-xs font-extrabold text-slate-800">Payment Method:</p>
+                  {[
+                    {
+                      id: 'online',
+                      title: 'Pay Online Now (Instant)',
+                      sub: 'Bill generates immediately on mobile',
+                      icon: CreditCard,
+                      color: 'text-emerald-600'
+                    },
+                    {
+                      id: 'cash_counter',
+                      title: 'Cash on Counter',
+                      sub: 'Pay at counter; bill unlocks after confirmation',
+                      icon: Banknote,
+                      color: 'text-orange-600'
+                    },
+                    {
+                      id: 'pay_after_food',
+                      title: 'Pay After Food',
+                      sub: 'Eat first, pay later at counter',
+                      icon: Utensils,
+                      color: 'text-amber-600'
+                    }
+                  ].map((pm) => {
+                    const Icon = pm.icon;
+                    return (
+                      <label
+                        key={pm.id}
+                        className={`flex cursor-pointer items-center gap-3 rounded-2xl border p-3 ${
+                          paymentMethod === pm.id ? 'border-orange-500 bg-orange-50' : 'border-slate-200'
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name="pm"
+                          checked={paymentMethod === pm.id}
+                          onChange={() => setPaymentMethod(pm.id)}
+                        />
+                        <Icon className={`h-4 w-4 ${pm.color}`} />
+                        <div>
+                          <p className="text-xs font-bold text-slate-900">{pm.title}</p>
+                          <p className="text-[10px] text-slate-500">{pm.sub}</p>
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+
+                {paymentMethod === 'online' && hotel.upiId && (
+                  <div className="mt-3 flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-3">
+                    <div className="rounded-xl bg-white p-1.5 shadow-2xs">
+                      <QRCodeSVG
+                        value={`upi://pay?pa=${hotel.upiId}&pn=${encodeURIComponent(hotel.name)}&am=${grandTotal}&cu=INR`}
+                        size={74}
+                      />
+                    </div>
+                    <div className="text-xs">
+                      <p className="font-extrabold text-emerald-900">Instant UPI Pay</p>
+                      <p className="text-[11px] text-emerald-700">UPI ID: {hotel.upiId}</p>
+                      <p className="mt-0.5 text-[10px] text-emerald-600">
+                        Scan &amp; pay {hotel.currency}
+                        {grandTotal}, then tap Proceed below.
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                <div className="mt-4 rounded-2xl bg-slate-50 p-3 text-xs">
+                  <div className="flex justify-between text-slate-600">
+                    <span>Subtotal</span>
+                    <span>
+                      {hotel.currency}
+                      {subtotal}
+                    </span>
+                  </div>
+                  <div className="mt-1 flex justify-between text-slate-600">
+                    <span>GST ({hotel.gstPercent}%)</span>
+                    <span>
+                      {hotel.currency}
+                      {gstAmount}
+                    </span>
+                  </div>
+                  <div className="mt-2 flex justify-between border-t border-slate-200 pt-2 text-sm font-extrabold text-slate-900">
+                    <span>Total Amount</span>
+                    <span>
+                      {hotel.currency}
+                      {grandTotal}
+                    </span>
+                  </div>
+                </div>
+
+                <button
+                  onClick={handlePlaceOrder}
+                  disabled={submitting}
+                  className="mt-4 w-full rounded-full bg-orange-500 py-3.5 text-sm font-extrabold text-white shadow-md hover:bg-orange-600 disabled:opacity-50"
+                >
+                  {submitting ? 'Placing Order...' : 'Proceed to Order →'}
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Digital Bill Modal */}
+      {billOrder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <div className="flex items-center gap-2 text-emerald-600">
+                <CheckCircle2 className="h-5 w-5" />
+                <span className="text-sm font-extrabold">ScanQ Digital Bill</span>
+              </div>
+              <button onClick={() => setBillOrder(null)} className="no-print text-slate-400">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="mt-4 text-center">
+              <h4 className="text-base font-extrabold text-slate-900">{hotel.name}</h4>
+              <p className="text-xs text-slate-500">
+                Bill No: {billOrder.id} • Table #{billOrder.tableNumber}
+              </p>
+            </div>
+
+            <div className="mt-4 border-y border-dashed border-slate-300 py-3 text-xs">
+              {billOrder.items.map((it, i) => (
+                <div key={i} className="flex justify-between py-1">
+                  <span>
+                    {it.qty} × {it.name}
+                  </span>
+                  <span className="font-semibold">
+                    {hotel.currency}
+                    {it.price * it.qty}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-3 space-y-1 text-xs">
+              <div className="flex justify-between text-slate-600">
+                <span>Subtotal</span>
+                <span>
+                  {hotel.currency}
+                  {billOrder.subtotal}
+                </span>
+              </div>
+              <div className="flex justify-between text-slate-600">
+                <span>GST ({billOrder.gstPercent}%)</span>
+                <span>
+                  {hotel.currency}
+                  {billOrder.gstAmount}
+                </span>
+              </div>
+              <div className="flex justify-between pt-1 text-base font-extrabold text-slate-900">
+                <span>Paid Total</span>
+                <span className="text-emerald-600">
+                  {hotel.currency}
+                  {billOrder.total}
+                </span>
+              </div>
+            </div>
+
+            <div className="no-print mt-5 flex gap-2">
+              <button
+                onClick={() => window.print()}
+                className="flex flex-1 items-center justify-center gap-2 rounded-full bg-slate-900 py-2.5 text-xs font-bold text-white"
+              >
+                <Printer className="h-4 w-4" /> Print / PDF
+              </button>
+              <button
+                onClick={() => setBillOrder(null)}
+                className="rounded-full border border-slate-200 px-4 py-2.5 text-xs font-bold text-slate-700"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

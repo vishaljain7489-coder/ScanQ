@@ -1,0 +1,682 @@
+import React, { useState, useMemo } from 'react';
+import {
+  ArrowLeft,
+  CheckCircle2,
+  AlertCircle,
+  QrCode,
+  Utensils,
+  BellRing,
+  Printer,
+  Plus,
+  Trash2,
+  ExternalLink,
+  ChefHat,
+  LayoutGrid,
+  ClipboardList,
+  Settings,
+  Star,
+  Volume2,
+  VolumeX
+} from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
+import { playChime } from '../hooks/useScanQ';
+import PinLock from './PinLock';
+
+export default function AdminPanel({
+  state,
+  slug = 'royal-spice',
+  connected,
+  navigate,
+  verifyPin,
+  confirmPayment,
+  confirmTablePayments,
+  resolveServiceRequest,
+  updateHotel,
+  addMenuItem,
+  updateMenuItem,
+  deleteMenuItem,
+  lastEvent
+}) {
+  const [unlocked, setUnlocked] = useState(
+    () => typeof window !== 'undefined' && sessionStorage.getItem(`scanq_admin_${slug}`) === '1'
+  );
+  // Mobile-first bottom nav tabs: 'tables' | 'orders' | 'alerts' | 'menu' | 'qrcodes'
+  const [tab, setTab] = useState('tables');
+  const [soundOn, setSoundOn] = useState(true);
+  const [hotelForm, setHotelForm] = useState(null);
+  const [newItem, setNewItem] = useState({
+    categoryId: 'cat-roti',
+    name: '',
+    price: '',
+    veg: true,
+    description: ''
+  });
+
+  React.useEffect(() => {
+    if (!lastEvent || !soundOn) return;
+    if (
+      lastEvent.type === 'order_created' ||
+      lastEvent.type === 'service_request' ||
+      lastEvent.type === 'feedback_added'
+    ) {
+      playChime('alert');
+    }
+  }, [lastEvent, soundOn]);
+
+  const hotel = state?.hotel || {
+    name: 'Royal Spice Kitchen & Lounge',
+    tagline: '',
+    totalTables: 10,
+    currency: '₹',
+    gstPercent: 5
+  };
+  const orders = state?.orders || [];
+  const categories = state?.categories || [];
+  const menu = state?.menu || [];
+  const serviceRequests = state?.serviceRequests || [];
+  const feedbacks = state?.feedbacks || [];
+  const pendingRequests = serviceRequests.filter((s) => s.status === 'pending');
+
+  const stats = useMemo(() => {
+    let paidAmount = 0;
+    let pendingAmount = 0;
+    for (const o of orders) {
+      if (o.paymentStatus === 'paid') paidAmount += o.total;
+      else pendingAmount += o.total;
+    }
+    return {
+      totalOrders: orders.length,
+      paidAmount,
+      pendingAmount,
+      pendingAlerts: pendingRequests.length
+    };
+  }, [orders, pendingRequests]);
+
+  const tableSummaries = useMemo(() => {
+    return Array.from({ length: hotel.totalTables || 10 }, (_, idx) => {
+      const tableNum = idx + 1;
+      const tOrders = orders.filter((o) => o.tableNumber === tableNum);
+      const pendingOrders = tOrders.filter((o) => o.paymentStatus !== 'paid');
+      const pendingTotal = pendingOrders.reduce((s, o) => s + o.total, 0);
+      const paidTotal = tOrders.filter((o) => o.paymentStatus === 'paid').reduce((s, o) => s + o.total, 0);
+      return {
+        tableNum,
+        orders: tOrders,
+        pendingOrders,
+        pendingTotal,
+        paidTotal
+      };
+    });
+  }, [hotel.totalTables, orders]);
+
+  const handleSaveHotel = async (e) => {
+    e.preventDefault();
+    if (!hotelForm) return;
+    await updateHotel(hotelForm);
+    setHotelForm(null);
+  };
+
+  const handleAddMenu = async (e) => {
+    e.preventDefault();
+    if (!newItem.name.trim() || !newItem.price) return;
+    await addMenuItem(newItem);
+    setNewItem({ ...newItem, name: '', price: '', description: '' });
+  };
+
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3001';
+
+  if (!unlocked) {
+    return (
+      <PinLock
+        roleLabel="Admin"
+        verifyPin={verifyPin}
+        onUnlocked={() => {
+          sessionStorage.setItem(`scanq_admin_${slug}`, '1');
+          setUnlocked(true);
+        }}
+        navigate={navigate}
+      />
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#FFFBF7] pb-24 text-slate-900">
+      {/* Dark Charcoal Header (Matches ScanQ Theme) */}
+      <header className="no-print sticky top-0 z-30 bg-[#141414] px-4 py-3 text-white shadow-md">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <button
+              onClick={() => navigate('/')}
+              className="rounded-lg bg-white/10 p-1.5 text-slate-200 hover:bg-white/20"
+              title="Back to Hub"
+            >
+              <ArrowLeft className="h-4 w-4" />
+            </button>
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-orange-500 text-white">
+              <ChefHat className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-base font-extrabold tracking-tight">
+                  Scan<span className="text-orange-400">Q</span>
+                </span>
+                <span className="rounded-full bg-orange-500/20 px-2 py-0.5 text-[10px] font-bold text-orange-300 border border-orange-500/40">
+                  Admin
+                </span>
+              </div>
+              <p className="text-[10px] text-slate-400">
+                {hotel.name} •{' '}
+                <span className={connected ? 'text-emerald-400' : 'text-red-400'}>
+                  {connected ? '● Live' : '○ Offline'}
+                </span>
+              </p>
+            </div>
+          </div>
+
+          <button
+            onClick={() => setSoundOn((s) => !s)}
+            className={`flex items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-bold ${
+              soundOn ? 'bg-emerald-500/20 text-emerald-300' : 'bg-white/10 text-slate-400'
+            }`}
+          >
+            {soundOn ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
+            {soundOn ? 'Sound' : 'Muted'}
+          </button>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-5xl px-4 pt-4">
+        {/* Compact Mobile-First KPI Strip */}
+        <div className="no-print grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3">
+            <p className="text-[11px] font-bold text-emerald-700">🟢 Paid Revenue</p>
+            <p className="mt-0.5 text-lg font-extrabold text-emerald-700">
+              {hotel.currency}
+              {stats.paidAmount}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-red-200 bg-red-50 p-3">
+            <p className="text-[11px] font-bold text-red-700">🔴 Pending Due</p>
+            <p className="mt-0.5 text-lg font-extrabold text-red-700">
+              {hotel.currency}
+              {stats.pendingAmount}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-slate-200 bg-white p-3">
+            <p className="text-[11px] font-bold text-slate-500">Total Orders</p>
+            <p className="mt-0.5 text-lg font-extrabold text-slate-900">{stats.totalOrders}</p>
+          </div>
+          <div
+            onClick={() => setTab('alerts')}
+            className="cursor-pointer rounded-2xl border border-orange-200 bg-orange-50 p-3"
+          >
+            <p className="text-[11px] font-bold text-orange-700">🔔 Staff Alerts</p>
+            <p className="mt-0.5 text-lg font-extrabold text-orange-700">{stats.pendingAlerts}</p>
+          </div>
+        </div>
+
+        {/* TAB 1: TABLES (Mobile-First Grid) */}
+        {tab === 'tables' && (
+          <div className="mt-4">
+            <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+              Live Tables (Red = Payment Due • Green = Paid)
+            </h2>
+            <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+              {tableSummaries.map((t) => {
+                const hasPending = t.pendingTotal > 0;
+                const hasPaidOnly = !hasPending && t.paidTotal > 0;
+                return (
+                  <div
+                    key={t.tableNum}
+                    className={`flex flex-col justify-between rounded-2xl border p-3.5 shadow-2xs transition ${
+                      hasPending
+                        ? 'border-red-400 bg-red-50'
+                        : hasPaidOnly
+                        ? 'border-emerald-400 bg-emerald-50'
+                        : 'border-slate-200 bg-white'
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-sm font-extrabold text-slate-900">Table #{t.tableNum}</span>
+                        {hasPending ? (
+                          <span className="rounded-full bg-red-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                            RED
+                          </span>
+                        ) : hasPaidOnly ? (
+                          <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                            GREEN
+                          </span>
+                        ) : (
+                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500">
+                            Free
+                          </span>
+                        )}
+                      </div>
+
+                      {t.orders.length > 0 ? (
+                        <div className="mt-2 text-xs">
+                          <p className="text-[11px] text-slate-600">{t.orders.length} order(s)</p>
+                          {hasPending && (
+                            <p className="mt-0.5 font-extrabold text-red-700">
+                              Due: {hotel.currency}
+                              {t.pendingTotal}
+                            </p>
+                          )}
+                          {t.paidTotal > 0 && (
+                            <p className="font-bold text-emerald-700">
+                              Paid: {hotel.currency}
+                              {t.paidTotal}
+                            </p>
+                          )}
+                        </div>
+                      ) : (
+                        <p className="mt-2 text-[11px] text-slate-400">Empty</p>
+                      )}
+                    </div>
+
+                    <div className="mt-3 flex flex-col gap-1.5">
+                      {hasPending && (
+                        <button
+                          onClick={() => confirmTablePayments(t.tableNum)}
+                          className="w-full rounded-full bg-emerald-600 py-2 text-[11px] font-extrabold text-white shadow-xs hover:bg-emerald-500"
+                        >
+                          1-Click Paid & Bill
+                        </button>
+                      )}
+                      <button
+                        onClick={() => navigate(`/r/${slug}/table/${t.tableNum}`)}
+                        className="flex w-full items-center justify-center gap-1 rounded-full border border-slate-200 bg-white py-1.5 text-[11px] font-bold text-slate-700"
+                      >
+                        View <ExternalLink className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 2: ORDERS & 1-CLICK BILLING */}
+        {tab === 'orders' && (
+          <div className="mt-4 space-y-3">
+            <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+              All Orders ({orders.length})
+            </h2>
+            {orders.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-xs text-slate-500">
+                No orders yet. Place a test order from Table #5.
+              </div>
+            ) : (
+              orders.map((order) => {
+                const isPaid = order.paymentStatus === 'paid';
+                return (
+                  <div
+                    key={order.id}
+                    className={`rounded-2xl border bg-white p-4 shadow-2xs ${
+                      isPaid ? 'border-emerald-200' : 'border-red-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <span className="rounded-lg bg-[#141414] px-2.5 py-1 text-xs font-extrabold text-white">
+                          Table #{order.tableNumber}
+                        </span>
+                        <span className="text-xs font-extrabold text-slate-900">{order.id}</span>
+                      </div>
+                      {isPaid ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-bold text-emerald-700">
+                          <CheckCircle2 className="h-3.5 w-3.5" /> Green • Paid
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-red-100 px-2.5 py-1 text-[11px] font-bold text-red-700">
+                          <AlertCircle className="h-3.5 w-3.5" /> Red • Due
+                        </span>
+                      )}
+                    </div>
+
+                    <p className="mt-2 text-xs text-slate-600">
+                      {order.items.map((i) => `${i.qty}× ${i.name}`).join(', ')}
+                    </p>
+                    <p className="mt-1 text-[11px] text-slate-400">
+                      Status: <strong className="uppercase text-slate-700">{order.orderStatus}</strong> •{' '}
+                      {order.paymentMethod.replaceAll('_', ' ')}
+                    </p>
+
+                    <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-3">
+                      <span className="text-base font-extrabold text-slate-900">
+                        {hotel.currency}
+                        {order.total}
+                      </span>
+                      {!isPaid && (
+                        <button
+                          onClick={() => confirmPayment(order.id)}
+                          className="rounded-full bg-emerald-600 px-4 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-emerald-500"
+                        >
+                          Confirm Payment & Send Bill
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
+
+        {/* TAB 3: STAFF ALERTS & CUSTOMER FEEDBACK */}
+        {tab === 'alerts' && (
+          <div className="mt-4 space-y-5">
+            <div>
+              <h2 className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-slate-500">
+                <BellRing className="h-4 w-4 text-orange-500" />
+                Pending Staff Requests ({pendingRequests.length})
+              </h2>
+              {pendingRequests.length === 0 ? (
+                <div className="mt-2 rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center text-xs text-slate-500">
+                  No pending requests from tables.
+                </div>
+              ) : (
+                <div className="mt-2 space-y-2">
+                  {pendingRequests.map((sr) => (
+                    <div
+                      key={sr.id}
+                      className="flex items-center justify-between rounded-2xl border border-orange-300 bg-orange-50 p-3.5"
+                    >
+                      <div>
+                        <span className="text-xs font-extrabold text-orange-700">Table #{sr.tableNumber}</span>
+                        <p className="text-xs font-semibold text-slate-800">{sr.label}</p>
+                      </div>
+                      <button
+                        onClick={() => resolveServiceRequest(sr.id)}
+                        className="rounded-full bg-emerald-600 px-4 py-1.5 text-xs font-bold text-white"
+                      >
+                        Resolve
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div>
+              <h2 className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-slate-500">
+                <Star className="h-4 w-4 text-amber-500" />
+                Customer Feedback ({feedbacks.length})
+              </h2>
+              {feedbacks.length === 0 ? (
+                <div className="mt-2 rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center text-xs text-slate-500">
+                  No customer feedback submitted yet.
+                </div>
+              ) : (
+                <div className="mt-2 space-y-2">
+                  {feedbacks.map((fb) => (
+                    <div key={fb.id} className="rounded-2xl border border-slate-200 bg-white p-3.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-extrabold text-slate-900">
+                          Table #{fb.tableNumber}
+                        </span>
+                        <span className="text-xs font-bold text-amber-500">
+                          {'★'.repeat(fb.rating)}{'☆'.repeat(5 - fb.rating)}
+                        </span>
+                      </div>
+                      {fb.comment && <p className="mt-1 text-xs text-slate-600">{fb.comment}</p>}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 4: MENU & HOTEL SETTINGS */}
+        {tab === 'menu' && (
+          <div className="mt-4 grid gap-4 lg:grid-cols-3">
+            <div className="rounded-2xl border border-slate-200 bg-white p-4">
+              <h2 className="text-sm font-extrabold text-slate-900">Hotel & Table Settings</h2>
+              <form onSubmit={handleSaveHotel} className="mt-3 space-y-2.5">
+                <div>
+                  <label className="text-[11px] font-bold text-slate-600">Hotel Name</label>
+                  <input
+                    type="text"
+                    value={hotelForm ? hotelForm.name : hotel.name}
+                    onChange={(e) => setHotelForm({ ...(hotelForm || hotel), name: e.target.value })}
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold text-slate-600">Tagline</label>
+                  <input
+                    type="text"
+                    value={hotelForm ? hotelForm.tagline : hotel.tagline}
+                    onChange={(e) => setHotelForm({ ...(hotelForm || hotel), tagline: e.target.value })}
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600">Tables</label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="100"
+                      value={hotelForm ? hotelForm.totalTables : hotel.totalTables}
+                      onChange={(e) =>
+                        setHotelForm({ ...(hotelForm || hotel), totalTables: Number(e.target.value) })
+                      }
+                      className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600">GST %</label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="28"
+                      value={hotelForm ? hotelForm.gstPercent : hotel.gstPercent}
+                      onChange={(e) =>
+                        setHotelForm({ ...(hotelForm || hotel), gstPercent: Number(e.target.value) })
+                      }
+                      className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold text-slate-600">UPI ID (for Instant Pay QR)</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. yourshop@upi"
+                    value={hotelForm ? hotelForm.upiId || '' : hotel.upiId || ''}
+                    onChange={(e) => setHotelForm({ ...(hotelForm || hotel), upiId: e.target.value })}
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600">Admin PIN</label>
+                    <input
+                      type="text"
+                      maxLength={8}
+                      value={hotelForm ? hotelForm.adminPin || '1234' : hotel.adminPin || '1234'}
+                      onChange={(e) => setHotelForm({ ...(hotelForm || hotel), adminPin: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600">Kitchen PIN</label>
+                    <input
+                      type="text"
+                      maxLength={8}
+                      value={hotelForm ? hotelForm.kitchenPin || '1234' : hotel.kitchenPin || '1234'}
+                      onChange={(e) => setHotelForm({ ...(hotelForm || hotel), kitchenPin: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                    />
+                  </div>
+                </div>
+                {hotelForm && (
+                  <button
+                    type="submit"
+                    className="w-full rounded-full bg-orange-500 py-2.5 text-xs font-extrabold text-white"
+                  >
+                    Save Settings
+                  </button>
+                )}
+              </form>
+
+              <h3 className="mt-5 border-t border-slate-100 pt-4 text-sm font-extrabold text-slate-900">
+                Add Menu Product
+              </h3>
+              <form onSubmit={handleAddMenu} className="mt-2.5 space-y-2">
+                <select
+                  value={newItem.categoryId}
+                  onChange={(e) => setNewItem({ ...newItem, categoryId: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                >
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.icon} {c.name}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  placeholder="Item name"
+                  value={newItem.name}
+                  onChange={(e) => setNewItem({ ...newItem, name: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                />
+                <input
+                  type="number"
+                  placeholder="Price (₹)"
+                  value={newItem.price}
+                  onChange={(e) => setNewItem({ ...newItem, price: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                />
+                <button
+                  type="submit"
+                  className="flex w-full items-center justify-center gap-1 rounded-full bg-orange-500 py-2.5 text-xs font-extrabold text-white"
+                >
+                  <Plus className="h-4 w-4" /> Add Product
+                </button>
+              </form>
+            </div>
+
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 lg:col-span-2">
+              <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
+                <Utensils className="h-4 w-4 text-orange-500" /> Menu Items ({menu.length})
+              </h2>
+              <div className="mt-3 divide-y divide-slate-100">
+                {menu.map((item) => (
+                  <div key={item.id} className="flex items-center justify-between gap-2 py-2.5">
+                    <div>
+                      <p className="text-xs font-extrabold text-slate-900">
+                        {item.name}{' '}
+                        <span className="ml-1 text-emerald-700">
+                          {hotel.currency}
+                          {item.price}
+                        </span>
+                      </p>
+                      <p className="text-[11px] text-slate-500">{item.description}</p>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        onClick={() => updateMenuItem(item.id, { available: !item.available })}
+                        className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${
+                          item.available ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'
+                        }`}
+                      >
+                        {item.available ? 'In Stock' : 'Out'}
+                      </button>
+                      <button
+                        onClick={() => deleteMenuItem(item.id)}
+                        className="rounded-lg p-1 text-red-500 hover:bg-red-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 5: PRINTABLE TABLE QR CODES */}
+        {tab === 'qrcodes' && (
+          <div className="mt-4">
+            <div className="no-print mb-4 flex items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-3.5">
+              <div>
+                <h2 className="text-sm font-extrabold text-slate-900">Table QR Codes</h2>
+                <p className="text-[11px] text-slate-500">Print & place on tables</p>
+              </div>
+              <button
+                onClick={() => window.print()}
+                className="flex items-center gap-1.5 rounded-full bg-orange-500 px-4 py-2 text-xs font-extrabold text-white"
+              >
+                <Printer className="h-3.5 w-3.5" /> Print All
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+              {Array.from({ length: hotel.totalTables || 10 }, (_, idx) => {
+                const tableNum = idx + 1;
+                const tableUrl = `${origin}/r/${slug}/table/${tableNum}`;
+                return (
+                  <div
+                    key={tableNum}
+                    className="flex flex-col items-center rounded-2xl border border-slate-200 bg-white p-4 text-center shadow-2xs"
+                  >
+                    <p className="text-[10px] font-extrabold uppercase tracking-wider text-orange-500">
+                      ScanQ
+                    </p>
+                    <h3 className="mt-0.5 line-clamp-1 text-[11px] font-bold text-slate-800">{hotel.name}</h3>
+                    <div className="my-2.5 rounded-xl border border-slate-100 bg-white p-1.5">
+                      <QRCodeSVG value={tableUrl} size={110} />
+                    </div>
+                    <span className="rounded-full bg-[#141414] px-3 py-1 text-[11px] font-extrabold text-white">
+                      Table No. {tableNum}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* Mobile Bottom Navigation Bar */}
+      <nav className="no-print fixed bottom-0 left-0 right-0 z-40 border-t border-slate-200 bg-white px-2 py-2 shadow-lg">
+        <div className="mx-auto flex max-w-md items-center justify-around">
+          {[
+            { id: 'tables', label: 'Tables', icon: LayoutGrid },
+            { id: 'orders', label: 'Orders', icon: ClipboardList },
+            { id: 'alerts', label: 'Alerts', icon: BellRing, badge: stats.pendingAlerts },
+            { id: 'menu', label: 'Menu', icon: Settings },
+            { id: 'qrcodes', label: 'QR', icon: QrCode }
+          ].map((nav) => {
+            const Icon = nav.icon;
+            const active = tab === nav.id;
+            return (
+              <button
+                key={nav.id}
+                onClick={() => setTab(nav.id)}
+                className={`relative flex flex-col items-center gap-0.5 rounded-xl px-3 py-1 transition ${
+                  active ? 'text-orange-500' : 'text-slate-400 hover:text-slate-600'
+                }`}
+              >
+                <Icon className="h-5 w-5" />
+                {nav.badge > 0 && (
+                  <span className="absolute right-1.5 top-0 flex h-4 w-4 items-center justify-center rounded-full bg-red-600 text-[9px] font-extrabold text-white">
+                    {nav.badge}
+                  </span>
+                )}
+                <span className="text-[10px] font-bold">{nav.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+    </div>
+  );
+}
