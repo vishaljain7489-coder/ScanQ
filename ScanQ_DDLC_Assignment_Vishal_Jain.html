@@ -1,0 +1,759 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ScanQ (DDLC) — Assignment & Business Report | Vishal Jain</title>
+  <style>
+    :root {
+      --primary: #ea580c;       /* Vibrant ScanQ Orange */
+      --primary-light: #fff7ed; /* Soft Warm Tint */
+      --dark: #141414;          /* Charcoal */
+      --teal-accent: #0f766e;   /* Clean Academic Accent */
+      --border: #e2e8f0;
+      --text: #1e293b;
+      --muted: #64748b;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      color: var(--text);
+      background: #f1f5f9;
+      line-height: 1.55;
+      font-size: 13.5px;
+    }
+
+    .toolbar {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: var(--dark);
+      color: #fff;
+      padding: 12px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
+    }
+
+    .toolbar button {
+      background: var(--primary);
+      color: #fff;
+      border: none;
+      padding: 9px 18px;
+      border-radius: 999px;
+      font-weight: 700;
+      cursor: pointer;
+      font-size: 13px;
+    }
+
+    .toolbar button:hover {
+      background: #c2410c;
+    }
+
+    .page {
+      width: 210mm;
+      min-height: 272mm;
+      margin: 18px auto;
+      background: #fff;
+      padding: 14mm 16mm;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+      position: relative;
+      break-after: page;
+      page-break-after: always;
+    }
+
+    .page:last-of-type {
+      break-after: auto;
+      page-break-after: auto;
+    }
+
+    .cover-frame {
+      border: 2.5px solid var(--primary);
+      border-radius: 14px;
+      height: 244mm;
+      padding: 18mm 16mm;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: center;
+      text-align: center;
+    }
+
+    .inst-title {
+      font-size: 20px;
+      font-weight: 800;
+      color: var(--dark);
+      letter-spacing: 0.5px;
+      text-transform: uppercase;
+    }
+
+    .divider-bar {
+      width: 60px;
+      height: 4px;
+      background: var(--primary);
+      margin: 14px auto;
+      border-radius: 99px;
+    }
+
+    .assign-label {
+      font-size: 15px;
+      font-weight: 800;
+      color: var(--primary);
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+    }
+
+    .report-title {
+      font-size: 23px;
+      font-weight: 800;
+      color: var(--dark);
+      margin-top: 10px;
+    }
+
+    .report-subtitle {
+      font-size: 14px;
+      color: var(--muted);
+      margin-top: 6px;
+    }
+
+    .meta-table {
+      width: 100%;
+      max-width: 440px;
+      border-collapse: collapse;
+      margin-top: 24px;
+      text-align: left;
+    }
+
+    .meta-table td {
+      border: 1px solid #fed7aa;
+      padding: 10px 14px;
+      font-size: 13.5px;
+    }
+
+    .meta-table td:first-child {
+      background: var(--dark);
+      color: #fff;
+      font-weight: 700;
+      width: 38%;
+    }
+
+    .meta-table td:last-child {
+      background: #fffaf5;
+      font-weight: 600;
+    }
+
+    h2.phase-title {
+      font-size: 18px;
+      font-weight: 800;
+      color: var(--primary);
+      border-bottom: 2px solid #fed7aa;
+      padding-bottom: 6px;
+      margin-bottom: 14px;
+      margin-top: 6px;
+    }
+
+    h3.sub-title {
+      font-size: 14.5px;
+      font-weight: 700;
+      color: var(--dark);
+      margin: 14px 0 6px;
+    }
+
+    p {
+      margin-bottom: 8px;
+    }
+
+    ul, ol {
+      margin-left: 20px;
+      margin-bottom: 10px;
+    }
+
+    li {
+      margin-bottom: 4px;
+    }
+
+    table.data-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 10px 0 14px;
+      font-size: 12.5px;
+    }
+
+    table.data-table th {
+      background: var(--dark);
+      color: #fff;
+      text-align: left;
+      padding: 8px 10px;
+      font-weight: 700;
+    }
+
+    table.data-table td {
+      border: 1px solid var(--border);
+      padding: 7px 10px;
+      vertical-align: top;
+    }
+
+    table.data-table tr:nth-child(even) td {
+      background: #f8fafc;
+    }
+
+    .brand-grid {
+      display: grid;
+      grid-template-columns: 1.4fr 1fr;
+      gap: 14px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      background: #fffaf5;
+      margin-bottom: 14px;
+    }
+
+    .brand-box {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: #fff;
+      border: 1px solid #fed7aa;
+      border-radius: 10px;
+      padding: 14px;
+      text-align: center;
+    }
+
+    .callout {
+      border-left: 4px solid var(--primary);
+      background: var(--primary-light);
+      padding: 10px 14px;
+      border-radius: 0 8px 8px 0;
+      margin: 12px 0;
+      font-size: 12.5px;
+    }
+
+    .badge-red {
+      display: inline-block;
+      background: #fee2e2;
+      color: #b91c1c;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 99px;
+      font-size: 11px;
+    }
+
+    .badge-green {
+      display: inline-block;
+      background: #dcfce7;
+      color: #15803d;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 99px;
+      font-size: 11px;
+    }
+
+    .er-wrap {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px;
+      background: #fff;
+      margin: 10px 0;
+      text-align: center;
+    }
+
+    @page {
+      size: A4 portrait;
+      margin: 10mm;
+    }
+
+    @media print {
+      body {
+        background: #fff;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      .toolbar {
+        display: none !important;
+      }
+      .page {
+        margin: 0;
+        padding: 4mm 6mm;
+        box-shadow: none;
+        width: 100%;
+        min-height: auto;
+        break-inside: avoid;
+      }
+      .cover-frame {
+        height: 262mm;
+        padding: 16mm 14mm;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="toolbar">
+    <div>
+      <strong>ScanQ DDLC Report &amp; Logo</strong> — Prepared for Vishal Jain
+    </div>
+    <button onclick="window.print()">🖨️ Print / Save as PDF</button>
+  </div>
+
+  <!-- PAGE 1: COVER PAGE -->
+  <section class="page">
+    <div class="cover-frame">
+      <div>
+        <div class="inst-title">Prestige Institute of Global Management</div>
+        <div class="divider-bar"></div>
+        <div class="assign-label">Assignment 2</div>
+      </div>
+
+      <div>
+        <!-- Official ScanQ Logo (Top-Left Full Color) -->
+        <div style="width:330px; height:120px; overflow:hidden; margin:0 auto; position:relative;">
+          <img src="logos/scanq-official-logo.jpg" alt="ScanQ Logo" style="position:absolute; width:510px; max-width:none; left:-26px; top:-22px;" />
+        </div>
+
+        <div class="report-title">Database Development Life Cycle (DDLC)</div>
+        <div class="report-subtitle">Topic: ScanQ — Smart QR Table Ordering, Kitchen Display &amp; Billing SaaS</div>
+      </div>
+
+      <table class="meta-table">
+        <tr>
+          <td>Name</td>
+          <td>Vishal Jain</td>
+        </tr>
+        <tr>
+          <td>Subject</td>
+          <td>DBMT (Database Management)</td>
+        </tr>
+        <tr>
+          <td>Submitted to</td>
+          <td>Ritesh Deore</td>
+        </tr>
+        <tr>
+          <td>Topic</td>
+          <td>ScanQ (DDLC)</td>
+        </tr>
+      </table>
+    </div>
+  </section>
+
+  <!-- PAGE 2: BRAND & LOGO + AT A GLANCE -->
+  <section class="page">
+    <h2 class="phase-title">ScanQ Brand Identity &amp; Logo Design</h2>
+
+    <div class="brand-grid">
+      <div class="brand-box">
+        <div style="width:270px; height:98px; overflow:hidden; position:relative;">
+          <img src="logos/scanq-official-logo.jpg" alt="ScanQ Main Logo" style="position:absolute; width:420px; max-width:none; left:-22px; top:-18px;" />
+        </div>
+        <p style="font-size:11.5px; color:var(--muted); margin-top:6px;"><strong>Main Logo</strong> — Website, Table QR Standees &amp; Invoices</p>
+      </div>
+
+      <div class="brand-box">
+        <div style="width:94px; height:94px; overflow:hidden; border-radius:16px; position:relative;">
+          <img src="logos/scanq-official-logo.jpg" alt="ScanQ App Icon" style="position:absolute; width:420px; max-width:none; left:-310px; top:-122px;" />
+        </div>
+        <p style="font-size:11.5px; color:var(--muted); margin-top:6px;"><strong>App Icon</strong> — Mobile PWA &amp; Admin</p>
+      </div>
+    </div>
+
+    <p>
+      The <strong>ScanQ</strong> logo combines a serving cloche (hospitality &amp; dining) with a QR matrix motif inside a bold charcoal frame.
+      <strong>Charcoal (#141414)</strong> conveys professionalism and reliability, while <strong>Vibrant Orange (#EA580C)</strong> stimulates appetite, speed, and energy.
+    </p>
+
+    <h2 class="phase-title" style="margin-top:16px;">1. ScanQ at a Glance</h2>
+    <p>
+      <strong>ScanQ</strong> is a cloud-based QR table ordering, kitchen display (KDS), and smart counter billing software built for hotels, restaurants, cafes, and mall food courts.
+      Customers scan the unique QR code placed on their table, see their table number and hotel menu, place orders or add-ons (like water/cold drinks) without repeatedly calling a waiter, track live kitchen preparation time (ETA), and request staff assistance (<em>Call Waiter</em>, <em>Clean Table</em>).
+    </p>
+
+    <h3 class="sub-title">How the Business Works</h3>
+    <ol>
+      <li><strong>Onboarding &amp; 1st-Time Setup:</strong> Our team visits the restaurant/hotel, configures their digital menu, generates unique Table QR standees, and sets up the Counter &amp; Kitchen panels. Setup cost depends on shop size and number of tables.</li>
+      <li><strong>Customer Scans QR:</strong> Customer sits at e.g. <em>Table #5</em>, scans the QR, orders food, and picks a payment mode (<em>Instant Online</em>, <em>Cash on Counter</em>, or <em>Pay After Food</em>).</li>
+      <li><strong>Kitchen Live Sync (KDS):</strong> Cooks receive instant alerts, mark <em>Order Received</em> / <em>Preparing</em>, and set an <em>ETA</em> (e.g. 15 mins) visible live to the customer.</li>
+      <li><strong>Counter Red/Green Billing:</strong> Pending counter payments show in <span class="badge-red">RED</span>. With 1-click confirmation, it turns <span class="badge-green">GREEN</span> and sends the digital bill to the customer's phone.</li>
+      <li><strong>Ongoing Maintenance Subscription:</strong> Restaurants pay a simple monthly or half-yearly subscription covering hosting, updates, backups, and full maintenance.</li>
+    </ol>
+  </section>
+
+  <!-- PAGE 3: MARKET SEGMENTATION & PRICING + PHASE 1 PLANNING -->
+  <section class="page">
+    <h3 class="sub-title">Market Segmentation (Who We Serve)</h3>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Segment</th>
+          <th>Why They Matter</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Restaurants &amp; Hotels</strong></td>
+          <td>Dine-in restaurants, family hotels, cafes</td>
+          <td>High daily table turnover; eliminates waiter dependency for repeat orders (water, roti, drinks).</td>
+        </tr>
+        <tr>
+          <td><strong>Malls &amp; Food Courts</strong></td>
+          <td>Multi-outlet food courts &amp; QSRs</td>
+          <td>Fast self-ordering during peak weekend crowds without long counter queues.</td>
+        </tr>
+        <tr>
+          <td><strong>Customers</strong></td>
+          <td>College students, families, corporate diners</td>
+          <td>Want fast service, live food ETA, transparent billing, and instant digital receipts.</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h3 class="sub-title">Pricing &amp; Maintenance Plans (ScanQ Revenue Model)</h3>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Plan</th>
+          <th>Price</th>
+          <th>What Is Included</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>1st-Time Setup Cost</strong></td>
+          <td>Custom (As per shop size &amp; tables)</td>
+          <td>Menu digitization, Table QR standees, Kitchen &amp; Counter panel setup, staff onboarding.</td>
+        </tr>
+        <tr>
+          <td><strong>Monthly Plan (1 Month)</strong></td>
+          <td><strong>₹999 / month</strong></td>
+          <td>Full software access + <strong>All Maintenance</strong>, cloud hosting, daily backups &amp; support.</td>
+        </tr>
+        <tr>
+          <td><strong>Half-Yearly Plan (6 Months)</strong></td>
+          <td><strong>₹4,999 / 6 months</strong></td>
+          <td>Save ₹995 (1 month effectively free) + <strong>All Maintenance</strong> &amp; priority support.</td>
+        </tr>
+        <tr>
+          <td><strong>Annual Plan (12 Months)</strong></td>
+          <td><strong>₹8,999 / year</strong></td>
+          <td>Save ₹2,989 (3 months free) + <strong>All Maintenance</strong> &amp; custom feature updates.</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2 class="phase-title">2. Phase 1: Planning</h2>
+    <p><strong>Purpose:</strong> Define the core operational problems and what the ScanQ database must achieve before designing tables.</p>
+    <h3 class="sub-title">Problem Statement</h3>
+    <ul>
+      <li>Customers have to repeatedly call waiters for basic requests (water, extra roti, cold drinks, table cleaning).</li>
+      <li>Paper KOT slips get lost in the kitchen during rush hours, causing delays and wrong orders.</li>
+      <li>Counter staff struggle to track which tables have paid vs. whose payment is still pending.</li>
+    </ul>
+    <h3 class="sub-title">Objectives</h3>
+    <ul>
+      <li>Digitize restaurant menus, categories, and table-specific QR ordering.</li>
+      <li>Provide real-time order status &amp; ETA updates from Kitchen to Customer.</li>
+      <li>Enforce clear <span class="badge-red">RED (Pending)</span> to <span class="badge-green">GREEN (Paid)</span> billing control before generating final bills.</li>
+      <li>Track restaurant subscriptions, 1st-time setup fees, and maintenance renewals.</li>
+    </ul>
+  </section>
+
+  <!-- PAGE 4: FEASIBILITY + PHASE 2 ANALYSIS -->
+  <section class="page">
+    <h3 class="sub-title">Scope &amp; Feasibility</h3>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Included in Phase 1 (Current Scope)</th>
+          <th>Future Expansion (Phase 2)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Multi-restaurant onboarding, Table QRs, Categorized Menu, Cart, 3 Payment Modes, KDS Status &amp; ETA, Staff Service Requests, Feedback, Setup &amp; Maintenance Plans.</td>
+          <td>Home delivery integration, AI dish upselling, Multi-language Hindi/English menu toggle, Loyalty coupons.</td>
+        </tr>
+      </tbody>
+    </table>
+    <ul>
+      <li><strong>Technical Feasibility:</strong> Built with Node.js, React, Real-Time SSE, and MySQL/PostgreSQL — lightweight, fast on mobile browsers, and requires no app download.</li>
+      <li><strong>Economic Feasibility:</strong> Recurring ₹999/month &amp; ₹4,999/6-month plans plus 1st-time setup fees ensure predictable, high-margin SaaS revenue.</li>
+      <li><strong>Operational Feasibility:</strong> Any restaurant can go live within 24 hours using existing tablets, phones, or kitchen monitors.</li>
+    </ul>
+
+    <h2 class="phase-title" style="margin-top:14px;">3. Phase 2: Analysis</h2>
+    <p><strong>Purpose:</strong> Identify system users, data requirements, and strict business rules.</p>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>User Role</th>
+          <th>Responsibilities in ScanQ</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Customer</strong></td>
+          <td>Scans table QR, browses menu, places orders, picks payment mode, tracks ETA, sends staff requests, submits feedback.</td>
+        </tr>
+        <tr>
+          <td><strong>Kitchen Staff (Cook)</strong></td>
+          <td>Receives live orders, updates status (Received → Preparing → Ready → Delivered) and sets ETA.</td>
+        </tr>
+        <tr>
+          <td><strong>Counter / Admin</strong></td>
+          <td>Monitors table Red/Green status, confirms payment in 1-click to unlock bill, manages menu &amp; QR codes.</td>
+        </tr>
+        <tr>
+          <td><strong>ScanQ Super Admin</strong></td>
+          <td>Manages client restaurants, 1st-time setup invoices, ₹999/₹4,999 maintenance plans, and system health.</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h3 class="sub-title">Core Business Rules</h3>
+    <ol>
+      <li>One restaurant can have many tables and many menu categories, but each table belongs to exactly one restaurant.</li>
+      <li>An order must belong to a valid table and contain at least one menu item.</li>
+      <li>A digital bill is generated <strong>only when</strong> payment status is <code>paid</code> (either Instant Online or Counter 1-Click Confirmed).</li>
+      <li>Feedback rating must be an integer between <strong>1 and 5</strong>.</li>
+      <li>Every restaurant subscription end date must be after its start date, and owner phone numbers must be unique.</li>
+    </ol>
+  </section>
+
+  <!-- PAGE 5: PHASE 3 DESIGN (PK/FK & ER DIAGRAM) -->
+  <section class="page">
+    <h2 class="phase-title">4. Phase 3: Design</h2>
+    <h3 class="sub-title">4.1 Primary Key (PK) and Foreign Key (FK)</h3>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Term</th>
+          <th>Simple Meaning</th>
+          <th>Example in ScanQ</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Primary Key (PK)</strong></td>
+          <td>A unique identifier for every row in a table. Never empty or duplicated.</td>
+          <td><code>order_id</code> in the <em>Orders</em> table</td>
+        </tr>
+        <tr>
+          <td><strong>Foreign Key (FK)</strong></td>
+          <td>A column storing the PK of another table to link related records safely.</td>
+          <td><code>table_id</code> inside the <em>Orders</em> table</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h3 class="sub-title">4.2 Entity-Relationship (ER) Diagram of ScanQ</h3>
+    <div class="er-wrap">
+      <svg width="100%" height="340" viewBox="0 0 720 340" xmlns="http://www.w3.org/2000/svg">
+        <!-- Lines -->
+        <line x1="120" y1="55" x2="250" y2="55" stroke="#94a3b8" stroke-width="2" />
+        <line x1="250" y1="55" x2="380" y2="55" stroke="#94a3b8" stroke-width="2" />
+        <line x1="380" y1="75" x2="380" y2="145" stroke="#94a3b8" stroke-width="2" />
+        <line x1="380" y1="55" x2="540" y2="55" stroke="#94a3b8" stroke-width="2" />
+        <line x1="540" y1="75" x2="540" y2="145" stroke="#94a3b8" stroke-width="2" />
+
+        <line x1="380" y1="185" x2="380" y2="255" stroke="#94a3b8" stroke-width="2" />
+        <line x1="380" y1="165" x2="210" y2="165" stroke="#94a3b8" stroke-width="2" />
+        <line x1="210" y1="185" x2="210" y2="255" stroke="#94a3b8" stroke-width="2" />
+        <line x1="380" y1="275" x2="540" y2="275" stroke="#94a3b8" stroke-width="2" />
+        <line x1="210" y1="165" x2="90" y2="165" stroke="#94a3b8" stroke-width="2" />
+
+        <!-- Relationship Labels -->
+        <text x="185" y="47" font-size="11" font-weight="700" fill="#ea580c">1:N</text>
+        <text x="315" y="47" font-size="11" font-weight="700" fill="#ea580c">1:N</text>
+        <text x="460" y="47" font-size="11" font-weight="700" fill="#ea580c">1:N</text>
+        <text x="388" y="115" font-size="11" font-weight="700" fill="#ea580c">1:N</text>
+        <text x="548" y="115" font-size="11" font-weight="700" fill="#ea580c">1:N</text>
+        <text x="295" y="157" font-size="11" font-weight="700" fill="#ea580c">1:N</text>
+        <text x="388" y="225" font-size="11" font-weight="700" fill="#ea580c">1:N</text>
+        <text x="218" y="225" font-size="11" font-weight="700" fill="#ea580c">1:1</text>
+        <text x="460" y="267" font-size="11" font-weight="700" fill="#ea580c">1:1</text>
+        <text x="145" y="157" font-size="11" font-weight="700" fill="#ea580c">1:N</text>
+
+        <!-- Boxes -->
+        <g font-family="Segoe UI, sans-serif" font-size="12" font-weight="700" text-anchor="middle">
+          <rect x="20" y="35" width="110" height="40" rx="8" fill="#fff" stroke="#141414" stroke-width="2" />
+          <text x="75" y="59" fill="#141414">Plan</text>
+
+          <rect x="200" y="35" width="115" height="40" rx="8" fill="#fff" stroke="#141414" stroke-width="2" />
+          <text x="257" y="59" fill="#141414">Subscription</text>
+
+          <rect x="330" y="35" width="120" height="40" rx="8" fill="#fff7ed" stroke="#ea580c" stroke-width="2.5" />
+          <text x="390" y="59" fill="#ea580c">Restaurant</text>
+
+          <rect x="490" y="35" width="120" height="40" rx="8" fill="#fff" stroke="#141414" stroke-width="2" />
+          <text x="550" y="59" fill="#141414">Category</text>
+
+          <rect x="490" y="145" width="120" height="40" rx="8" fill="#fff" stroke="#141414" stroke-width="2" />
+          <text x="550" y="169" fill="#141414">Menu Item</text>
+
+          <rect x="330" y="145" width="120" height="40" rx="8" fill="#fff" stroke="#141414" stroke-width="2" />
+          <text x="390" y="169" fill="#141414">Dining Table</text>
+
+          <rect x="155" y="145" width="110" height="40" rx="8" fill="#fff7ed" stroke="#ea580c" stroke-width="2" />
+          <text x="210" y="169" fill="#ea580c">Order</text>
+
+          <rect x="20" y="145" width="100" height="40" rx="8" fill="#fff" stroke="#141414" stroke-width="2" />
+          <text x="70" y="169" fill="#141414">Order Item</text>
+
+          <rect x="155" y="255" width="110" height="40" rx="8" fill="#dcfce7" stroke="#15803d" stroke-width="2" />
+          <text x="210" y="279" fill="#15803d">Bill / Payment</text>
+
+          <rect x="330" y="255" width="120" height="40" rx="8" fill="#fff" stroke="#141414" stroke-width="2" />
+          <text x="390" y="279" fill="#141414">Service Request</text>
+
+          <rect x="490" y="255" width="120" height="40" rx="8" fill="#fff" stroke="#141414" stroke-width="2" />
+          <text x="550" y="279" fill="#141414">Feedback</text>
+        </g>
+      </svg>
+    </div>
+
+    <div class="callout">
+      <strong>How to read:</strong> <strong>1:N</strong> means one entity links to many (e.g., 1 Restaurant has many Dining Tables; 1 Order has many Order Items). <strong>1:1</strong> means one Order has one final Bill/Payment record.
+    </div>
+  </section>
+
+  <!-- PAGE 6: RELATIONAL SCHEMA & NORMALIZATION -->
+  <section class="page">
+    <h3 class="sub-title">4.3 Relational Schema (Tables &amp; Keys)</h3>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Table Name</th>
+          <th>What It Stores</th>
+          <th>Primary Key</th>
+          <th>Foreign Key(s)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>Plan</strong></td><td>₹999 Monthly, ₹4,999 6-Mo, ₹8,999 Yearly</td><td><code>plan_id</code></td><td>None</td></tr>
+        <tr><td><strong>Restaurant</strong></td><td>Hotel name, tagline, owner phone, GST%</td><td><code>restaurant_id</code></td><td>None</td></tr>
+        <tr><td><strong>Subscription</strong></td><td>1st-time setup fee &amp; maintenance plan dates</td><td><code>sub_id</code></td><td><code>restaurant_id</code>, <code>plan_id</code></td></tr>
+        <tr><td><strong>Dining_Table</strong></td><td>Table number (1..N) &amp; QR URL slug</td><td><code>table_id</code></td><td><code>restaurant_id</code></td></tr>
+        <tr><td><strong>Category</strong></td><td>Roti, Sabzi, Fast Food, Drinks, Desserts</td><td><code>category_id</code></td><td><code>restaurant_id</code></td></tr>
+        <tr><td><strong>Menu_Item</strong></td><td>Dish name, price, veg flag, stock status</td><td><code>item_id</code></td><td><code>category_id</code></td></tr>
+        <tr><td><strong>Orders</strong></td><td>Table order, kitchen status, ETA, payment mode</td><td><code>order_id</code></td><td><code>table_id</code></td></tr>
+        <tr><td><strong>Order_Item</strong></td><td>Quantity &amp; unit price of each dish ordered</td><td><code>order_item_id</code></td><td><code>order_id</code>, <code>item_id</code></td></tr>
+        <tr><td><strong>Payment_Bill</strong></td><td>Red/Green payment status &amp; digital bill</td><td><code>bill_id</code></td><td><code>order_id</code></td></tr>
+        <tr><td><strong>Service_Request</strong></td><td>Call Waiter, Clean Table, Water Bottle</td><td><code>request_id</code></td><td><code>table_id</code></td></tr>
+        <tr><td><strong>Feedback</strong></td><td>1–5 star rating &amp; customer suggestions</td><td><code>feedback_id</code></td><td><code>table_id</code></td></tr>
+      </tbody>
+    </table>
+
+    <h3 class="sub-title">4.4 Normalization (1NF, 2NF, 3NF)</h3>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Normal Form</th>
+          <th>Rule</th>
+          <th>How ScanQ Follows It</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>1NF</strong></td>
+          <td>Atomic values; no repeating lists in a single cell.</td>
+          <td>Ordered dishes are stored in a separate <code>Order_Item</code> table, not comma-separated inside <code>Orders</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>2NF</strong></td>
+          <td>Every non-key column depends on the full primary key.</td>
+          <td>Each table uses a single simple PK (e.g. <code>order_item_id</code>), eliminating partial dependencies.</td>
+        </tr>
+        <tr>
+          <td><strong>3NF</strong></td>
+          <td>No transitive dependency (non-key columns depend only on PK).</td>
+          <td>Plan price lives only in <code>Plan</code>, and category name lives only in <code>Category</code>—not repeated in <code>Menu_Item</code> or <code>Subscription</code>.</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- PAGE 7: PHASE 4 IMPLEMENTATION & PHASE 5 TESTING -->
+  <section class="page">
+    <h2 class="phase-title">5. Phase 4: Implementation</h2>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Step</th>
+          <th>Implementation Details in ScanQ</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>1. Tech Stack</strong></td><td>Node.js + Express backend, React + Tailwind CSS mobile-first frontend, Server-Sent Events (SSE) for real-time sync, MySQL/PostgreSQL for cloud production.</td></tr>
+        <tr><td><strong>2. Create Tables</strong></td><td>Parent tables (<code>Plan</code>, <code>Restaurant</code>) created first, followed by <code>Dining_Table</code>, <code>Category</code>, <code>Menu_Item</code>, <code>Orders</code>, <code>Order_Item</code>, <code>Payment_Bill</code>, <code>Service_Request</code>, and <code>Feedback</code>.</td></tr>
+        <tr><td><strong>3. Constraints &amp; Rules</strong></td><td>Primary/Foreign keys, <code>CHECK (rating BETWEEN 1 AND 5)</code>, unique owner phone numbers, and automatic GST calculation.</td></tr>
+        <tr><td><strong>4. Real-Time Sync</strong></td><td>Live SSE stream pushes new orders to Kitchen &amp; Counter with chime alerts and sends ETA updates back to the Customer's phone.</td></tr>
+        <tr><td><strong>5. Reports</strong></td><td>Daily paid revenue (Green), pending dues (Red), active kitchen queue, and upcoming subscription renewals.</td></tr>
+      </tbody>
+    </table>
+
+    <h2 class="phase-title" style="margin-top:16px;">6. Phase 5: Testing</h2>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>No.</th>
+          <th>Test Case</th>
+          <th>Expected Result</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>T1</strong></td><td>Register two restaurants with the same owner phone number</td><td>Rejected (Unique constraint)</td></tr>
+        <tr><td><strong>T2</strong></td><td>Place an order for a non-existent table ID</td><td>Rejected (Foreign key constraint)</td></tr>
+        <tr><td><strong>T3</strong></td><td>Submit customer feedback with rating = 7</td><td>Rejected (Rating must be 1–5)</td></tr>
+        <tr><td><strong>T4</strong></td><td>Customer pays via <em>Pay Online Now</em></td><td>Status = <span class="badge-green">GREEN</span> &amp; Digital Bill unlocked immediately</td></tr>
+        <tr><td><strong>T5</strong></td><td>Customer chooses <em>Cash on Counter</em></td><td>Status = <span class="badge-red">RED</span> &amp; Bill remains locked</td></tr>
+        <tr><td><strong>T6</strong></td><td>Counter Admin clicks <em>1-Click Confirm Payment</em></td><td>Turns <span class="badge-green">GREEN</span> &amp; pushes Digital Bill to Customer</td></tr>
+        <tr><td><strong>T7</strong></td><td>Kitchen sets ETA = 15 minutes</td><td>Customer panel shows live toast &amp; 15m ETA</td></tr>
+        <tr><td><strong>T8</strong></td><td>Customer clicks <em>Clean Table</em></td><td>Alert appears on Counter &amp; Kitchen panels</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- PAGE 8: PHASE 6 MAINTENANCE, FUTURE SCOPE & CONCLUSION -->
+  <section class="page">
+    <h2 class="phase-title">7. Phase 6: Maintenance (Covered Under ₹999 / ₹4,999 Plans)</h2>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Maintenance Task</th>
+          <th>Frequency</th>
+          <th>Benefit to Restaurant Owner</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>Automated Cloud Database Backup</td><td>Daily</td><td>Zero risk of losing sales or billing history.</td></tr>
+        <tr><td>Subscription &amp; Renewal Checks</td><td>Daily</td><td>Uninterrupted service &amp; timely renewal reminders.</td></tr>
+        <tr><td>Menu, Price &amp; QR Standee Updates</td><td>On-demand</td><td>Instant seasonal menu or rate changes.</td></tr>
+        <tr><td>Performance &amp; Index Optimization</td><td>Quarterly</td><td>Fast mobile loading even during weekend rush.</td></tr>
+        <tr><td>Old Order Archiving</td><td>Yearly</td><td>Keeps active kitchen &amp; counter dashboards snappy.</td></tr>
+      </tbody>
+    </table>
+
+    <h3 class="sub-title">Future Scope</h3>
+    <ul>
+      <li><strong>UPI Auto-Webhook:</strong> Direct Razorpay/PhonePe verification for instant settlement.</li>
+      <li><strong>Thermal KOT Printer Bridge:</strong> Auto-print 80mm kitchen slips alongside the KDS screen.</li>
+      <li><strong>AI Smart Upselling:</strong> Suggesting cold drinks, raita, or desserts at checkout to boost average order value.</li>
+      <li><strong>Multi-Language Menu:</strong> One-tap toggle between English and Hindi for customers.</li>
+    </ul>
+
+    <h2 class="phase-title" style="margin-top:18px;">8. Conclusion</h2>
+    <p>
+      By applying all six phases of the <strong>Database Development Life Cycle (DDLC)</strong>, <strong>ScanQ</strong> transforms traditional restaurant dining into a fast, contactless, and error-free experience.
+      Customers enjoy zero-wait ordering, live kitchen ETAs, and instant staff assistance, while restaurant owners gain complete financial visibility through <span class="badge-red">RED</span>/<span class="badge-green">GREEN</span> 1-click billing and affordable all-inclusive maintenance plans (₹999/month &amp; ₹4,999/6 months).
+    </p>
+  </section>
+
+</body>
+</html>

@@ -1,0 +1,493 @@
+import express from 'express';
+import cors from 'cors';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const app = express();
+const PORT = process.env.PORT || 3001;
+
+app.use(cors());
+app.use(express.json());
+
+const DATA_DIR = path.join(__dirname, 'data');
+const STORE_FILE = path.join(DATA_DIR, 'saas-store.json');
+const BACKUP_FILE = path.join(DATA_DIR, 'saas-store.backup.json');
+
+function createDefaultRestaurant(slug = 'royal-spice', name = 'Royal Spice Kitchen & Lounge', ownerName = 'Vishal Jain') {
+  const now = new Date();
+  const nextMonth = new Date(now);
+  nextMonth.setMonth(nextMonth.getMonth() + 1);
+
+  return {
+    slug,
+    hotel: {
+      name,
+      tagline: 'Great Food. Great Mood. • Powered by ScanQ',
+      totalTables: 10,
+      gstPercent: 5,
+      currency: '₹',
+      upiId: 'scanq@upi',
+      hotelCode: slug === 'royal-spice' ? 'ROYAL101' : `${slug.slice(0, 4).toUpperCase()}${Math.floor(100 + Math.random() * 900)}`,
+      adminPin: '1234',
+      kitchenPin: '1234'
+    },
+    subscription: {
+      ownerName,
+      ownerPhone: '9876543210',
+      planName: 'Monthly (₹999)',
+      planPrice: 999,
+      setupFee: 2500,
+      status: 'active', // 'active' | 'suspended'
+      expiresAt: nextMonth.toISOString().slice(0, 10)
+    },
+    categories: [
+      { id: 'cat-roti', name: 'Roti & Breads', icon: '🫓' },
+      { id: 'cat-sabzi', name: 'Sabzi & Main Course', icon: '🍛' },
+      { id: 'cat-fastfood', name: 'Fast Food & Starters', icon: '🍔' },
+      { id: 'cat-drinks', name: 'Beverages & Water', icon: '🥤' },
+      { id: 'cat-dessert', name: 'Desserts', icon: '🍨' }
+    ],
+    menu: [
+      { id: 'm1', categoryId: 'cat-roti', name: 'Tandoori Butter Roti', price: 30, veg: true, available: true, description: 'Crisp whole-wheat tandoori roti brushed with Amul butter.' },
+      { id: 'm2', categoryId: 'cat-roti', name: 'Garlic Naan', price: 65, veg: true, available: true, description: 'Soft leavened naan topped with roasted garlic & coriander.' },
+      { id: 'm3', categoryId: 'cat-roti', name: 'Lachha Paratha', price: 55, veg: true, available: true, description: 'Flaky multi-layered whole wheat paratha.' },
+      { id: 'm4', categoryId: 'cat-sabzi', name: 'Paneer Butter Masala', price: 240, veg: true, available: true, description: 'Rich creamy tomato-cashew gravy with soft cottage cheese cubes.' },
+      { id: 'm5', categoryId: 'cat-sabzi', name: 'Dal Makhani', price: 210, veg: true, available: true, description: 'Slow-cooked black lentils simmered overnight with cream & butter.' },
+      { id: 'm6', categoryId: 'cat-sabzi', name: 'Kadai Paneer', price: 250, veg: true, available: true, description: 'Spiced paneer tossed with bell peppers and freshly ground kadai masala.' },
+      { id: 'm7', categoryId: 'cat-sabzi', name: 'Jeera Rice', price: 140, veg: true, available: true, description: 'Fragrant basmati rice tempered with cumin and ghee.' },
+      { id: 'm8', categoryId: 'cat-fastfood', name: 'Crispy Veg Burger', price: 110, veg: true, available: true, description: 'Herb-crusted patty with melted cheese, lettuce & house sauce.' },
+      { id: 'm9', categoryId: 'cat-fastfood', name: 'Paneer Tikka Roll', price: 150, veg: true, available: true, description: 'Char-grilled paneer tikka wrapped in rumali roti with mint chutney.' },
+      { id: 'm10', categoryId: 'cat-fastfood', name: 'Peri-Peri French Fries', price: 120, veg: true, available: true, description: 'Golden crispy fries dusted with spicy peri-peri seasoning.' },
+      { id: 'm11', categoryId: 'cat-fastfood', name: 'Veg Hakka Noodles', price: 170, veg: true, available: true, description: 'Wok-tossed noodles with crunchy veggies and soy-garlic sauce.' },
+      { id: 'm12', categoryId: 'cat-drinks', name: 'Mineral Water (1L)', price: 20, veg: true, available: true, description: 'Chilled sealed drinking water bottle.' },
+      { id: 'm13', categoryId: 'cat-drinks', name: 'Masala Cold Drink', price: 60, veg: true, available: true, description: 'Refreshing fizzy cola with chatpata masala & lemon.' },
+      { id: 'm14', categoryId: 'cat-drinks', name: 'Fresh Lime Soda', price: 70, veg: true, available: true, description: 'Sweet & salted sparkling lime cooler.' },
+      { id: 'm15', categoryId: 'cat-drinks', name: 'Cold Coffee with Ice Cream', price: 130, veg: true, available: true, description: 'Thick blended iced coffee topped with vanilla scoop.' },
+      { id: 'm16', categoryId: 'cat-dessert', name: 'Hot Gulab Jamun (2 pcs)', price: 80, veg: true, available: true, description: 'Soft khoya dumplings soaked in warm cardamom syrup.' },
+      { id: 'm17', categoryId: 'cat-dessert', name: 'Sizzling Brownie', price: 160, veg: true, available: true, description: 'Warm chocolate brownie with vanilla ice cream & fudge.' }
+    ],
+    orders: [],
+    serviceRequests: [],
+    feedbacks: []
+  };
+}
+
+const DEFAULT_SAAS_STORE = {
+  defaultSlug: 'royal-spice',
+  restaurants: {
+    'royal-spice': createDefaultRestaurant('royal-spice', 'Royal Spice Kitchen & Lounge', 'Vishal Jain')
+  }
+};
+
+function loadStore() {
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+  if (!fs.existsSync(STORE_FILE)) {
+    fs.writeFileSync(STORE_FILE, JSON.stringify(DEFAULT_SAAS_STORE, null, 2), 'utf-8');
+    return structuredClone(DEFAULT_SAAS_STORE);
+  }
+  try {
+    return JSON.parse(fs.readFileSync(STORE_FILE, 'utf-8'));
+  } catch {
+    if (fs.existsSync(BACKUP_FILE)) {
+      try {
+        return JSON.parse(fs.readFileSync(BACKUP_FILE, 'utf-8'));
+      } catch {
+        // fallback to default
+      }
+    }
+    return structuredClone(DEFAULT_SAAS_STORE);
+  }
+}
+
+let saasStore = loadStore();
+
+function saveStore() {
+  const payload = JSON.stringify(saasStore, null, 2);
+  const tmpFile = `${STORE_FILE}.tmp`;
+  fs.writeFileSync(tmpFile, payload, 'utf-8');
+  fs.renameSync(tmpFile, STORE_FILE);
+  fs.writeFileSync(BACKUP_FILE, payload, 'utf-8');
+}
+
+function getTenant(req) {
+  const slug = req.query.slug || req.body?.slug || saasStore.defaultSlug;
+  return saasStore.restaurants[slug] || saasStore.restaurants[saasStore.defaultSlug];
+}
+
+// SSE clients mapped with slug
+const sseClients = new Set();
+
+function broadcast(slug, eventType, payload = {}) {
+  const tenant = saasStore.restaurants[slug];
+  const data = JSON.stringify({ type: eventType, slug, payload, state: tenant, timestamp: Date.now() });
+  for (const client of sseClients) {
+    if (client.slug === slug || client.slug === '__all__') {
+      client.res.write(`event: message\ndata: ${data}\n\n`);
+    }
+  }
+}
+
+app.get('/api/events', (req, res) => {
+  const slug = req.query.slug || saasStore.defaultSlug;
+  const tenant = saasStore.restaurants[slug] || saasStore.restaurants[saasStore.defaultSlug];
+
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders?.();
+
+  const initData = JSON.stringify({ type: 'init', slug: tenant.slug, state: tenant, timestamp: Date.now() });
+  res.write(`event: message\ndata: ${initData}\n\n`);
+
+  const client = { res, slug: tenant.slug };
+  sseClients.add(client);
+  const keepAlive = setInterval(() => res.write(': ping\n\n'), 25000);
+
+  req.on('close', () => {
+    clearInterval(keepAlive);
+    sseClients.delete(client);
+  });
+});
+
+app.get('/api/state', (req, res) => {
+  const tenant = getTenant(req);
+  res.json(tenant);
+});
+
+// Super Admin APIs (For Vishal's SaaS Business)
+app.get('/api/superadmin/restaurants', (req, res) => {
+  const list = Object.values(saasStore.restaurants).map((r) => ({
+    slug: r.slug,
+    name: r.hotel.name,
+    hotelCode: r.hotel.hotelCode || r.slug.toUpperCase(),
+    totalTables: r.hotel.totalTables,
+    subscription: r.subscription,
+    ordersCount: r.orders.length,
+    revenue: r.orders.filter((o) => o.paymentStatus === 'paid').reduce((s, o) => s + o.total, 0)
+  }));
+  res.json(list);
+});
+
+app.post('/api/superadmin/restaurants', (req, res) => {
+  const { name, ownerName = 'Owner', ownerPhone = '', totalTables = 10, planName = 'Monthly (₹999)', planPrice = 999, setupFee = 2500 } = req.body;
+  if (!name?.trim()) return res.status(400).json({ error: 'Restaurant name is required' });
+
+  const baseSlug = name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+  let slug = baseSlug || `shop-${Date.now()}`;
+  if (saasStore.restaurants[slug]) {
+    slug = `${slug}-${Math.floor(100 + Math.random() * 900)}`;
+  }
+
+  const restaurant = createDefaultRestaurant(slug, name.trim(), ownerName.trim());
+  restaurant.hotel.totalTables = Math.max(1, Number(totalTables) || 10);
+  const months = planName.includes('6') ? 6 : planName.includes('12') || planName.includes('Annual') ? 12 : 1;
+  const exp = new Date();
+  exp.setMonth(exp.getMonth() + months);
+
+  restaurant.subscription = {
+    ownerName: ownerName.trim(),
+    ownerPhone: ownerPhone.trim(),
+    planName,
+    planPrice: Number(planPrice) || 999,
+    setupFee: Number(setupFee) || 0,
+    status: 'active',
+    expiresAt: exp.toISOString().slice(0, 10)
+  };
+
+  saasStore.restaurants[slug] = restaurant;
+  saveStore();
+  res.status(201).json(restaurant);
+});
+
+app.patch('/api/superadmin/restaurants/:slug', (req, res) => {
+  const tenant = saasStore.restaurants[req.params.slug];
+  if (!tenant) return res.status(404).json({ error: 'Restaurant not found' });
+  tenant.subscription = { ...tenant.subscription, ...req.body };
+  saveStore();
+  broadcast(tenant.slug, 'subscription_updated', tenant.subscription);
+  res.json(tenant.subscription);
+});
+
+// Connect Device via Main Hotel Code
+app.post('/api/connect', (req, res) => {
+  const code = String(req.body?.hotelCode || '')
+    .trim()
+    .toUpperCase();
+  if (!code) return res.status(400).json({ error: 'Hotel Code is required' });
+
+  const match = Object.values(saasStore.restaurants).find(
+    (r) => (r.hotel.hotelCode || '').toUpperCase() === code || r.slug.toUpperCase() === code
+  );
+  if (!match) return res.status(404).json({ error: 'Invalid Hotel Code. Check with ScanQ.' });
+  if (match.subscription?.status === 'suspended') {
+    return res.status(403).json({ error: 'This restaurant subscription is suspended.' });
+  }
+
+  res.json({
+    slug: match.slug,
+    name: match.hotel.name,
+    tagline: match.hotel.tagline,
+    hotelCode: match.hotel.hotelCode
+  });
+});
+
+// Auth PIN Verification
+app.post('/api/auth/verify', (req, res) => {
+  const tenant = getTenant(req);
+  const { role, pin } = req.body;
+  const expected = role === 'kitchen' ? tenant.hotel.kitchenPin || '1234' : tenant.hotel.adminPin || '1234';
+  if (String(pin) === String(expected)) {
+    return res.json({ ok: true });
+  }
+  return res.status(401).json({ error: 'Invalid PIN' });
+});
+
+app.put('/api/hotel', (req, res) => {
+  const tenant = getTenant(req);
+  const { name, tagline, totalTables, gstPercent, upiId, adminPin, kitchenPin } = req.body;
+  tenant.hotel = {
+    ...tenant.hotel,
+    ...(name !== undefined ? { name } : {}),
+    ...(tagline !== undefined ? { tagline } : {}),
+    ...(totalTables !== undefined ? { totalTables: Math.max(1, Number(totalTables) || 10) } : {}),
+    ...(gstPercent !== undefined ? { gstPercent: Math.max(0, Number(gstPercent) || 0) } : {}),
+    ...(upiId !== undefined ? { upiId: upiId.trim() } : {}),
+    ...(adminPin !== undefined && adminPin.trim() ? { adminPin: adminPin.trim() } : {}),
+    ...(kitchenPin !== undefined && kitchenPin.trim() ? { kitchenPin: kitchenPin.trim() } : {})
+  };
+  saveStore();
+  broadcast(tenant.slug, 'hotel_updated', tenant.hotel);
+  res.json(tenant.hotel);
+});
+
+app.post('/api/categories', (req, res) => {
+  const tenant = getTenant(req);
+  const { name, icon } = req.body;
+  if (!name?.trim()) return res.status(400).json({ error: 'Category name is required' });
+  const newCat = { id: `cat-${Date.now()}`, name: name.trim(), icon: icon?.trim() || '🍽️' };
+  tenant.categories.push(newCat);
+  saveStore();
+  broadcast(tenant.slug, 'menu_updated');
+  res.status(201).json(newCat);
+});
+
+app.delete('/api/categories/:id', (req, res) => {
+  const tenant = getTenant(req);
+  tenant.categories = tenant.categories.filter((c) => c.id !== req.params.id);
+  tenant.menu = tenant.menu.filter((m) => m.categoryId !== req.params.id);
+  saveStore();
+  broadcast(tenant.slug, 'menu_updated');
+  res.json({ ok: true });
+});
+
+app.post('/api/menu', (req, res) => {
+  const tenant = getTenant(req);
+  const { categoryId, name, price, veg = true, description = '' } = req.body;
+  if (!name?.trim() || !categoryId) return res.status(400).json({ error: 'Name and categoryId are required' });
+  const item = {
+    id: `m-${Date.now()}`,
+    categoryId,
+    name: name.trim(),
+    price: Number(price) || 0,
+    veg: Boolean(veg),
+    available: true,
+    description: description.trim()
+  };
+  tenant.menu.push(item);
+  saveStore();
+  broadcast(tenant.slug, 'menu_updated');
+  res.status(201).json(item);
+});
+
+app.put('/api/menu/:id', (req, res) => {
+  const tenant = getTenant(req);
+  const idx = tenant.menu.findIndex((m) => m.id === req.params.id);
+  if (idx === -1) return res.status(404).json({ error: 'Item not found' });
+  tenant.menu[idx] = { ...tenant.menu[idx], ...req.body };
+  saveStore();
+  broadcast(tenant.slug, 'menu_updated');
+  res.json(tenant.menu[idx]);
+});
+
+app.delete('/api/menu/:id', (req, res) => {
+  const tenant = getTenant(req);
+  tenant.menu = tenant.menu.filter((m) => m.id !== req.params.id);
+  saveStore();
+  broadcast(tenant.slug, 'menu_updated');
+  res.json({ ok: true });
+});
+
+app.post('/api/orders', (req, res) => {
+  const tenant = getTenant(req);
+  if (tenant.subscription?.status === 'suspended') {
+    return res.status(403).json({ error: 'Restaurant subscription is paused. Please contact ScanQ.' });
+  }
+  const { tableNumber, items, paymentMethod, customerNote = '' } = req.body;
+  if (!tableNumber || !Array.isArray(items) || items.length === 0) {
+    return res.status(400).json({ error: 'Table number and items are required' });
+  }
+
+  const normalizedItems = items.map((it) => ({
+    id: it.id,
+    name: it.name,
+    price: Number(it.price),
+    qty: Number(it.qty)
+  }));
+
+  const subtotal = normalizedItems.reduce((sum, it) => sum + it.price * it.qty, 0);
+  const gstAmount = Math.round((subtotal * (tenant.hotel.gstPercent || 0)) / 100);
+  const total = subtotal + gstAmount;
+
+  const isOnlinePaid = paymentMethod === 'online';
+  const order = {
+    id: `SQ-${String(tenant.orders.length + 101)}`,
+    tableNumber: Number(tableNumber),
+    items: normalizedItems,
+    subtotal,
+    gstPercent: tenant.hotel.gstPercent || 0,
+    gstAmount,
+    total,
+    paymentMethod,
+    paymentStatus: isOnlinePaid ? 'paid' : 'pending',
+    billGenerated: isOnlinePaid,
+    orderStatus: 'placed',
+    etaMinutes: null,
+    customerNote: customerNote.trim(),
+    createdAt: new Date().toISOString(),
+    paidAt: isOnlinePaid ? new Date().toISOString() : null
+  };
+
+  tenant.orders.unshift(order);
+  saveStore();
+  broadcast(tenant.slug, 'order_created', order);
+  res.status(201).json(order);
+});
+
+app.patch('/api/orders/:id/status', (req, res) => {
+  const tenant = getTenant(req);
+  const order = tenant.orders.find((o) => o.id === req.params.id);
+  if (!order) return res.status(404).json({ error: 'Order not found' });
+
+  const { orderStatus, etaMinutes } = req.body;
+  if (orderStatus) order.orderStatus = orderStatus;
+  if (etaMinutes !== undefined) order.etaMinutes = etaMinutes === null ? null : Number(etaMinutes);
+  order.updatedAt = new Date().toISOString();
+
+  saveStore();
+  broadcast(tenant.slug, 'order_updated', order);
+  res.json(order);
+});
+
+app.post('/api/orders/:id/confirm-payment', (req, res) => {
+  const tenant = getTenant(req);
+  const order = tenant.orders.find((o) => o.id === req.params.id);
+  if (!order) return res.status(404).json({ error: 'Order not found' });
+
+  order.paymentStatus = 'paid';
+  order.billGenerated = true;
+  order.paidAt = new Date().toISOString();
+  saveStore();
+  broadcast(tenant.slug, 'payment_confirmed', order);
+  res.json(order);
+});
+
+app.post('/api/orders/table/:tableNumber/confirm-all', (req, res) => {
+  const tenant = getTenant(req);
+  const tableNum = Number(req.params.tableNumber);
+  const updated = [];
+  for (const order of tenant.orders) {
+    if (order.tableNumber === tableNum && order.paymentStatus !== 'paid') {
+      order.paymentStatus = 'paid';
+      order.billGenerated = true;
+      order.paidAt = new Date().toISOString();
+      updated.push(order);
+    }
+  }
+  saveStore();
+  broadcast(tenant.slug, 'payment_confirmed', { tableNumber: tableNum, updated });
+  res.json({ ok: true, updatedCount: updated.length });
+});
+
+app.post('/api/service-requests', (req, res) => {
+  const tenant = getTenant(req);
+  const { tableNumber, type, message } = req.body;
+  if (!tableNumber || !type) {
+    return res.status(400).json({ error: 'tableNumber and type are required' });
+  }
+  const labels = {
+    call_waiter: 'Call Waiter (वेटर बुलाया है)',
+    clean_table: 'Clean Table (टेबल साफ़ करें)',
+    water: 'Water Bottle (पानी की बोतल)',
+    extra_plates: 'Extra Plates (एक्स्ट्रा प्लेट)',
+    other: 'Other Request'
+  };
+  const reqObj = {
+    id: `SR-${Date.now()}`,
+    tableNumber: Number(tableNumber),
+    type,
+    label: message || labels[type] || type,
+    status: 'pending',
+    createdAt: new Date().toISOString()
+  };
+  tenant.serviceRequests.unshift(reqObj);
+  saveStore();
+  broadcast(tenant.slug, 'service_request', reqObj);
+  res.status(201).json(reqObj);
+});
+
+app.patch('/api/service-requests/:id/resolve', (req, res) => {
+  const tenant = getTenant(req);
+  const sr = tenant.serviceRequests.find((s) => s.id === req.params.id);
+  if (!sr) return res.status(404).json({ error: 'Request not found' });
+  sr.status = 'resolved';
+  sr.resolvedAt = new Date().toISOString();
+  saveStore();
+  broadcast(tenant.slug, 'service_resolved', sr);
+  res.json(sr);
+});
+
+app.post('/api/feedback', (req, res) => {
+  const tenant = getTenant(req);
+  const { tableNumber, rating, comment = '' } = req.body;
+  if (!rating) return res.status(400).json({ error: 'Rating is required' });
+  if (!Array.isArray(tenant.feedbacks)) tenant.feedbacks = [];
+  const fb = {
+    id: `FB-${Date.now()}`,
+    tableNumber: Number(tableNumber) || 0,
+    rating: Math.min(5, Math.max(1, Number(rating))),
+    comment: comment.trim(),
+    createdAt: new Date().toISOString()
+  };
+  tenant.feedbacks.unshift(fb);
+  saveStore();
+  broadcast(tenant.slug, 'feedback_added', fb);
+  res.status(201).json(fb);
+});
+
+app.use('/logos', express.static(path.join(__dirname, 'logos')));
+app.get('/report', (req, res) => {
+  res.sendFile(path.join(__dirname, 'ScanQ_DDLC_Assignment_Vishal_Jain.html'));
+});
+
+// Serve production build if present
+const distDir = path.join(__dirname, 'dist');
+if (fs.existsSync(distDir)) {
+  app.use(express.static(distDir));
+  app.get('*', (req, res) => {
+    res.sendFile(path.join(distDir, 'index.html'));
+  });
+}
+
+app.listen(PORT, () => {
+  console.log(`ScanQ SaaS Server running on http://localhost:${PORT}`);
+});
