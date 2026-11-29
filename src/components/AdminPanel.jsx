@@ -52,6 +52,9 @@ export default function AdminPanel({
   const [liveAdminDist, setLiveAdminDist] = useState(null);
   const [liveAdminAcc, setLiveAdminAcc] = useState(null);
   const [autoMeasure, setAutoMeasure] = useState(false);
+  const [showManualGps, setShowManualGps] = useState(false);
+  const [manualLat, setManualLat] = useState('');
+  const [manualLng, setManualLng] = useState('');
 
   React.useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -770,9 +773,14 @@ export default function AdminPanel({
                 </div>
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
                   <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-extrabold text-slate-800">
-                      📍 Geo-Fence (Anti-Fake Order Lock)
-                    </span>
+                    <div>
+                      <span className="text-[11px] font-extrabold text-slate-800">
+                        🛡️ Anti-Fake Order Shield (Geo-Fence)
+                      </span>
+                      <p className="text-[10px] text-slate-500">
+                        Blocks orders from home or outside hotel boundary
+                      </p>
+                    </div>
                     <input
                       type="checkbox"
                       checked={Boolean((hotelForm || hotel).geoFence?.enabled)}
@@ -780,25 +788,40 @@ export default function AdminPanel({
                         const nextGeo = { ...((hotelForm || hotel).geoFence || {}), enabled: e.target.checked };
                         setHotelForm({ ...(hotelForm || hotel), geoFence: nextGeo });
                         await updateHotel({ geoFence: nextGeo });
-                        setGeoStatusMsg(e.target.checked ? '✅ Geo-Fence Enabled' : 'Geo-Fence Disabled');
+                        setGeoStatusMsg(e.target.checked ? '✅ Shield Enabled' : 'Shield Disabled');
                       }}
                     />
                   </div>
-                  <div className="mt-2 grid grid-cols-2 gap-2">
+
+                  {/* Shield Status Banner */}
+                  {(hotelForm || hotel).geoFence?.lat ? (
+                    <div className="mt-2.5 rounded-lg border border-emerald-200 bg-emerald-50 p-2 text-[11px] font-extrabold text-emerald-800">
+                      🟢 SHIELD ACTIVE: Orders beyond {(hotelForm || hotel).geoFence?.radiusMeters || 35}m are 100% BLOCKED.
+                      <div className="mt-0.5 text-[10px] font-medium text-emerald-700">
+                        Center: {Number((hotelForm || hotel).geoFence.lat).toFixed(5)}, {Number((hotelForm || hotel).geoFence.lng).toFixed(5)}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="mt-2.5 rounded-lg border border-amber-300 bg-amber-50 p-2 text-[11px] font-bold text-amber-900">
+                      ⚠️ Hotel Center GPS is not set yet! Tap button below so outside fake orders get permanently blocked.
+                    </div>
+                  )}
+
+                  <div className="mt-2.5 grid grid-cols-2 gap-2">
                     <button
                       type="button"
                       onClick={async () => {
-                        setGeoStatusMsg('📡 Locking GPS... (Please tap Allow if prompted)');
+                        setGeoStatusMsg('📡 Locking GPS... (Kripya screen par "Allow" karein)');
                         try {
                           const fix = await captureAccurateGPS(5000, (prog) => {
-                            setGeoStatusMsg(`📡 GPS Lock: ±${prog.accuracy}m (Refining...)`);
+                            setGeoStatusMsg(`📡 GPS Lock mil raha hai: ±${prog.accuracy}m...`);
                           });
                           const nextGeo = {
                             ...((hotelForm || hotel).geoFence || {}),
                             enabled: true,
                             lat: fix.lat,
                             lng: fix.lng,
-                            radiusMeters: (hotelForm || hotel).geoFence?.radiusMeters || 30
+                            radiusMeters: (hotelForm || hotel).geoFence?.radiusMeters || 35
                           };
                           setHotelForm({ ...(hotelForm || hotel), geoFence: nextGeo });
                           await updateHotel({ geoFence: nextGeo });
@@ -808,9 +831,9 @@ export default function AdminPanel({
                           setGeoStatusMsg(`❌ ${err.message}`);
                         }
                       }}
-                      className="rounded-lg bg-slate-900 px-2.5 py-2 text-[11px] font-bold text-white"
+                      className="rounded-lg bg-slate-900 px-2.5 py-2 text-[11px] font-bold text-white shadow-xs hover:bg-black"
                     >
-                      1. Set Center GPS
+                      1. Auto-Detect Center GPS
                     </button>
 
                     <button
@@ -818,7 +841,7 @@ export default function AdminPanel({
                       onClick={async () => {
                         if (autoMeasure) {
                           const currentGf = (hotelForm || hotel).geoFence || {};
-                          const finalRadius = Math.max(5, liveAdminDist || currentGf.radiusMeters || 30);
+                          const finalRadius = Math.max(5, liveAdminDist || currentGf.radiusMeters || 35);
                           const nextGeo = { ...currentGf, enabled: true, radiusMeters: finalRadius };
                           setAutoMeasure(false);
                           setHotelForm({ ...(hotelForm || hotel), geoFence: nextGeo });
@@ -826,11 +849,11 @@ export default function AdminPanel({
                           setGeoStatusMsg(`✅ Auto-Measured & Saved: ${finalRadius}m!`);
                         } else {
                           if (!gfLat || !gfLng) {
-                            setGeoStatusMsg('❌ First tap "1. Set Center GPS"!');
+                            setGeoStatusMsg('❌ Pehle "1. Auto-Detect Center GPS" ya Manual Lat/Lng dalein!');
                             return;
                           }
                           setAutoMeasure(true);
-                          setGeoStatusMsg('🚶 Auto-Measure ON — walk to gate, distance updates live!');
+                          setGeoStatusMsg('🚶 Auto-Measure ON — gate tak chalkar "Save" dabayein!');
                         }
                       }}
                       className={`rounded-lg px-2.5 py-2 text-[11px] font-bold text-white ${
@@ -849,51 +872,163 @@ export default function AdminPanel({
                       {liveAdminAcc ? <span className="font-semibold text-orange-700">(GPS ±{liveAdminAcc}m)</span> : null}
                     </div>
                   )}
+
+                  {/* Manual Coordinates Option */}
+                  <div className="mt-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowManualGps(!showManualGps)}
+                      className="text-[11px] font-bold text-orange-600 hover:underline"
+                    >
+                      {showManualGps ? '▲ Hide Manual GPS Inputs' : '▼ Or Enter Hotel Lat/Lng Manually'}
+                    </button>
+
+                    {showManualGps && (
+                      <div className="mt-2 rounded-xl border border-slate-200 bg-white p-2.5 space-y-2">
+                        <p className="text-[10px] text-slate-500">
+                          Google Maps me hotel par long-press karke latitude & longitude copy karke yahan paste karein:
+                        </p>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="text-[9px] font-bold text-slate-600">Latitude (e.g. 26.9124)</label>
+                            <input
+                              type="text"
+                              placeholder="26.9124"
+                              value={manualLat || (hotelForm || hotel).geoFence?.lat || ''}
+                              onChange={(e) => setManualLat(e.target.value)}
+                              className="w-full rounded-lg border border-slate-200 px-2 py-1 text-xs font-mono font-bold"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[9px] font-bold text-slate-600">Longitude (e.g. 75.7873)</label>
+                            <input
+                              type="text"
+                              placeholder="75.7873"
+                              value={manualLng || (hotelForm || hotel).geoFence?.lng || ''}
+                              onChange={(e) => setManualLng(e.target.value)}
+                              className="w-full rounded-lg border border-slate-200 px-2 py-1 text-xs font-mono font-bold"
+                            />
+                          </div>
+                        </div>
+                        <div className="flex gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const latVal = Number(manualLat || (hotelForm || hotel).geoFence?.lat);
+                              const lngVal = Number(manualLng || (hotelForm || hotel).geoFence?.lng);
+                              if (!latVal || !lngVal || isNaN(latVal) || isNaN(lngVal)) {
+                                setGeoStatusMsg('❌ Please enter valid Latitude and Longitude numbers.');
+                                return;
+                              }
+                              const nextGeo = {
+                                ...((hotelForm || hotel).geoFence || {}),
+                                enabled: true,
+                                lat: latVal,
+                                lng: lngVal,
+                                radiusMeters: (hotelForm || hotel).geoFence?.radiusMeters || 35
+                              };
+                              setHotelForm({ ...(hotelForm || hotel), geoFence: nextGeo });
+                              await updateHotel({ geoFence: nextGeo });
+                              setGeoStatusMsg(`✅ Manual GPS Saved: ${latVal.toFixed(4)}, ${lngVal.toFixed(4)}`);
+                            }}
+                            className="rounded-lg bg-emerald-600 px-3 py-1.5 text-[10px] font-extrabold text-white"
+                          >
+                            Save Manual GPS
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                setGeoStatusMsg('📡 Getting current device location...');
+                                const fix = await captureAccurateGPS(4000);
+                                setManualLat(String(fix.lat));
+                                setManualLng(String(fix.lng));
+                                setGeoStatusMsg(`✅ Coordinates captured: ±${fix.accuracy}m. Tap "Save Manual GPS"`);
+                              } catch (e) {
+                                setGeoStatusMsg(`❌ ${e.message}`);
+                              }
+                            }}
+                            className="rounded-lg bg-slate-200 px-2.5 py-1.5 text-[10px] font-bold text-slate-700"
+                          >
+                            Paste Current Device GPS
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
                   {geoStatusMsg && (
                     <p className="mt-1.5 text-[11px] font-bold text-slate-700">{geoStatusMsg}</p>
                   )}
 
-                  <div className="mt-2 flex items-center gap-2">
-                    <div className="flex-1">
-                      <label className="text-[10px] font-bold text-slate-500">Edit Range (Meters)</label>
-                      <input
-                        type="number"
-                        min="5"
-                        max="5000"
-                        value={(hotelForm || hotel).geoFence?.radiusMeters ?? 30}
-                        onChange={(e) =>
-                          setHotelForm({
-                            ...(hotelForm || hotel),
-                            geoFence: {
-                              ...((hotelForm || hotel).geoFence || {}),
-                              radiusMeters: Math.max(5, Number(e.target.value) || 5)
-                            }
-                          })
-                        }
-                        className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold"
-                      />
+                  {/* Range Edit & Quick Presets */}
+                  <div className="mt-3 border-t border-slate-200 pt-2.5">
+                    <label className="text-[10px] font-bold text-slate-600">
+                      Range / Boundary Radius (Meters)
+                    </label>
+                    <div className="mt-1 flex flex-wrap gap-1.5">
+                      {[
+                        { label: '20m (Cafe)', val: 20 },
+                        { label: '35m (Standard)', val: 35 },
+                        { label: '60m (Large Resto)', val: 60 },
+                        { label: '100m (Resort)', val: 100 }
+                      ].map((preset) => (
+                        <button
+                          key={preset.val}
+                          type="button"
+                          onClick={async () => {
+                            const nextGeo = {
+                              ...((hotelForm || hotel).geoFence || { enabled: true }),
+                              radiusMeters: preset.val
+                            };
+                            setHotelForm({ ...(hotelForm || hotel), geoFence: nextGeo });
+                            await updateHotel({ geoFence: nextGeo });
+                            setGeoStatusMsg(`✅ Range set to ${preset.val}m!`);
+                          }}
+                          className={`rounded-full px-2.5 py-1 text-[10px] font-bold transition ${
+                            Number((hotelForm || hotel).geoFence?.radiusMeters) === preset.val
+                              ? 'bg-orange-500 text-white'
+                              : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-100'
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
                     </div>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const nextGeo = (hotelForm || hotel).geoFence || { enabled: true, radiusMeters: 30 };
-                        await updateHotel({ geoFence: nextGeo });
-                        setHotelForm(null);
-                        setGeoStatusMsg(`✅ Range Saved: ${nextGeo.radiusMeters || 30}m`);
-                      }}
-                      className="mt-4 rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-extrabold text-white"
-                    >
-                      Save Range
-                    </button>
-                  </div>
 
-                  {(hotelForm || hotel).geoFence?.lat && (
-                    <p className="mt-1.5 text-[10px] font-semibold text-emerald-700">
-                      Active Center: {Number((hotelForm || hotel).geoFence.lat).toFixed(4)},{' '}
-                      {Number((hotelForm || hotel).geoFence.lng).toFixed(4)} • Range:{' '}
-                      {(hotelForm || hotel).geoFence.radiusMeters || 30}m
-                    </p>
-                  )}
+                    <div className="mt-2 flex items-center gap-2">
+                      <div className="flex-1">
+                        <input
+                          type="number"
+                          min="5"
+                          max="5000"
+                          value={(hotelForm || hotel).geoFence?.radiusMeters ?? 35}
+                          onChange={(e) =>
+                            setHotelForm({
+                              ...(hotelForm || hotel),
+                              geoFence: {
+                                ...((hotelForm || hotel).geoFence || {}),
+                                radiusMeters: Math.max(5, Number(e.target.value) || 5)
+                              }
+                            })
+                          }
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const nextGeo = (hotelForm || hotel).geoFence || { enabled: true, radiusMeters: 35 };
+                          await updateHotel({ geoFence: nextGeo });
+                          setHotelForm(null);
+                          setGeoStatusMsg(`✅ Custom Range Saved: ${nextGeo.radiusMeters || 35}m`);
+                        }}
+                        className="rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-extrabold text-white"
+                      >
+                        Save Range
+                      </button>
+                    </div>
+                  </div>
                 </div>
                 {hotelForm && (
                   <button
