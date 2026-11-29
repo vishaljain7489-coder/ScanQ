@@ -79,7 +79,7 @@ export function calcDistanceMeters(lat1, lon1, lat2, lon2) {
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-export function captureAccurateGPS(durationMs = 3500) {
+export function captureAccurateGPS(durationMs = 8000) {
   return new Promise((resolve, reject) => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       return reject(new Error('GPS not supported on this device.'));
@@ -88,14 +88,10 @@ export function captureAccurateGPS(durationMs = 3500) {
     let settled = false;
     let watchId = null;
 
-    const finish = () => {
+    const finishWithSamples = () => {
       if (settled) return;
       settled = true;
       if (watchId !== null) navigator.geolocation.clearWatch(watchId);
-      if (samples.length === 0) {
-        return reject(new Error('Could not get GPS lock. Please turn ON High-Accuracy Location.'));
-      }
-      // Sort by best accuracy (smallest meters) and take top 4
       const sorted = [...samples].sort((a, b) => a.accuracy - b.accuracy).slice(0, 4);
       let weightSum = 0;
       let latSum = 0;
@@ -113,6 +109,33 @@ export function captureAccurateGPS(durationMs = 3500) {
       });
     };
 
+    const fallbackCoarse = () => {
+      if (settled) return;
+      if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          if (settled) return;
+          settled = true;
+          resolve({
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+            accuracy: Math.round(pos.coords.accuracy || 50)
+          });
+        },
+        (err) => {
+          if (settled) return;
+          settled = true;
+          reject(new Error(err.message || 'Please allow Location permission in browser settings.'));
+        },
+        { enableHighAccuracy: false, maximumAge: 60000, timeout: 6000 }
+      );
+    };
+
+    const finish = () => {
+      if (samples.length > 0) finishWithSamples();
+      else fallbackCoarse();
+    };
+
     const timer = setTimeout(finish, durationMs);
     watchId = navigator.geolocation.watchPosition(
       (pos) => {
@@ -121,24 +144,21 @@ export function captureAccurateGPS(durationMs = 3500) {
           lng: pos.coords.longitude,
           accuracy: pos.coords.accuracy || 50
         });
-        // If we already have a very sharp lock (<= 8m) and >= 2 samples, finish early!
-        if (pos.coords.accuracy <= 8 && samples.length >= 2) {
+        if ((pos.coords.accuracy <= 15 && samples.length >= 2) || samples.length >= 4) {
           clearTimeout(timer);
-          finish();
+          finishWithSamples();
         }
       },
-      (err) => {
+      () => {
         if (samples.length > 0) {
           clearTimeout(timer);
-          finish();
+          finishWithSamples();
         } else {
           clearTimeout(timer);
-          if (watchId !== null) navigator.geolocation.clearWatch(watchId);
-          settled = true;
-          reject(new Error(err.message || 'Please allow Location/GPS permission.'));
+          fallbackCoarse();
         }
       },
-      { enableHighAccuracy: true, maximumAge: 0, timeout: 12000 }
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
     );
   });
 }
