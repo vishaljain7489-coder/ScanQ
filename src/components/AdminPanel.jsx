@@ -87,15 +87,42 @@ export default function AdminPanel({
   const stats = useMemo(() => {
     let paidAmount = 0;
     let pendingAmount = 0;
+    let todayTotalSale = 0;
+    let todayPaid = 0;
+    let todayOnlinePaid = 0;
+    let todayCashPaid = 0;
+    let todayPending = 0;
+    let todayOrdersCount = 0;
+    const todayStr = new Date().toDateString();
+
     for (const o of orders) {
       if (o.paymentStatus === 'paid') paidAmount += o.total;
       else pendingAmount += o.total;
+
+      const isToday = new Date(o.createdAt).toDateString() === todayStr;
+      if (isToday) {
+        todayOrdersCount += 1;
+        todayTotalSale += o.total;
+        if (o.paymentStatus === 'paid') {
+          todayPaid += o.total;
+          if (o.paymentMethod === 'online') todayOnlinePaid += o.total;
+          else todayCashPaid += o.total;
+        } else {
+          todayPending += o.total;
+        }
+      }
     }
     return {
       totalOrders: orders.length,
       paidAmount,
       pendingAmount,
-      pendingAlerts: pendingRequests.length
+      pendingAlerts: pendingRequests.length,
+      todayTotalSale,
+      todayPaid,
+      todayOnlinePaid,
+      todayCashPaid,
+      todayPending,
+      todayOrdersCount
     };
   }, [orders, pendingRequests]);
 
@@ -245,6 +272,53 @@ export default function AdminPanel({
           >
             <p className="text-[11px] font-bold text-orange-700">🔔 Staff Alerts</p>
             <p className="mt-0.5 text-lg font-extrabold text-orange-700">{stats.pendingAlerts}</p>
+          </div>
+        </div>
+
+        {/* Today's Full-Day Sales & Payment Box */}
+        <div className="no-print mt-3 rounded-2xl border border-slate-200 bg-[#141414] p-4 text-white shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-orange-400">
+                📊 Today&apos;s Full-Day Summary (आज का हिसाब)
+              </p>
+              <p className="text-[11px] text-slate-400">
+                {new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })} •{' '}
+                {stats.todayOrdersCount} Order(s) Today
+              </p>
+            </div>
+            <div className="text-right">
+              <p className="text-[11px] text-slate-400">आज की कुल सेल (Total Sale)</p>
+              <p className="text-xl font-extrabold text-white">
+                {hotel.currency}
+                {stats.todayTotalSale}
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-3 grid grid-cols-3 gap-2 border-t border-white/10 pt-3 text-xs">
+            <div className="rounded-xl bg-emerald-500/15 px-3 py-2">
+              <p className="text-[10px] font-semibold text-emerald-300">आज आया पेमेंट (Received)</p>
+              <p className="text-sm font-extrabold text-emerald-400">
+                {hotel.currency}
+                {stats.todayPaid}
+              </p>
+            </div>
+            <div className="rounded-xl bg-white/10 px-3 py-2">
+              <p className="text-[10px] font-semibold text-slate-300">UPI / Cash Breakup</p>
+              <p className="text-[11px] font-bold text-white">
+                UPI: {hotel.currency}
+                {stats.todayOnlinePaid} • Cash: {hotel.currency}
+                {stats.todayCashPaid}
+              </p>
+            </div>
+            <div className="rounded-xl bg-red-500/15 px-3 py-2">
+              <p className="text-[10px] font-semibold text-red-300">आज बाकी (Pending)</p>
+              <p className="text-sm font-extrabold text-red-400">
+                {hotel.currency}
+                {stats.todayPending}
+              </p>
+            </div>
           </div>
         </div>
 
