@@ -82,9 +82,14 @@ export default function KitchenPanel({
     );
   }
 
-  const orders = (state?.orders || []).filter((o) =>
-    filter === 'active' ? o.orderStatus !== 'delivered' : o.orderStatus === 'delivered'
-  );
+  const allOrders = state?.orders || [];
+  const pendingCount = allOrders.filter((o) => o.orderStatus === 'placed').length;
+  const activeCount = allOrders.filter((o) => o.orderStatus !== 'delivered').length;
+  const orders = allOrders.filter((o) => {
+    if (filter === 'pending') return o.orderStatus === 'placed';
+    if (filter === 'active') return o.orderStatus !== 'delivered';
+    return o.orderStatus === 'delivered';
+  });
   const pendingRequests = (state?.serviceRequests || []).filter((s) => s.status === 'pending');
   const etaOptions = [5, 10, 15, 20, 30];
 
@@ -123,17 +128,25 @@ export default function KitchenPanel({
           <div className="flex items-center gap-2">
             <div className="flex rounded-full bg-white/10 p-1 text-xs">
               <button
+                onClick={() => setFilter('pending')}
+                className={`rounded-full px-3.5 py-1.5 font-bold ${
+                  filter === 'pending' ? 'bg-red-500 text-white' : 'text-slate-300'
+                }`}
+              >
+                Pending ({pendingCount})
+              </button>
+              <button
                 onClick={() => setFilter('active')}
                 className={`rounded-full px-3.5 py-1.5 font-bold ${
                   filter === 'active' ? 'bg-orange-500 text-white' : 'text-slate-300'
                 }`}
               >
-                Active Queue
+                Active ({activeCount})
               </button>
               <button
                 onClick={() => setFilter('delivered')}
                 className={`rounded-full px-3.5 py-1.5 font-bold ${
-                  filter === 'delivered' ? 'bg-orange-500 text-white' : 'text-slate-300'
+                  filter === 'delivered' ? 'bg-emerald-500 text-slate-950' : 'text-slate-300'
                 }`}
               >
                 Completed
