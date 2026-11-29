@@ -16,11 +16,13 @@ import {
   Settings,
   Star,
   Volume2,
-  VolumeX
+  VolumeX,
+  Map
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { playChime, speakHindiAlert, attachAudioUnlock, calcDistanceMeters, captureAccurateGPS } from '../hooks/useScanQ';
 import PinLock from './PinLock';
+import GeoFenceMapModal from './GeoFenceMapModal';
 
 export default function AdminPanel({
   state,
@@ -53,6 +55,7 @@ export default function AdminPanel({
   const [liveAdminAcc, setLiveAdminAcc] = useState(null);
   const [autoMeasure, setAutoMeasure] = useState(false);
   const [showManualGps, setShowManualGps] = useState(false);
+  const [showMapModal, setShowMapModal] = useState(false);
   const [manualLat, setManualLat] = useState('');
   const [manualLng, setManualLng] = useState('');
 
@@ -807,6 +810,16 @@ export default function AdminPanel({
                     </div>
                   )}
 
+                  {/* Primary Visual Map Button */}
+                  <button
+                    type="button"
+                    onClick={() => setShowMapModal(true)}
+                    className="mt-2.5 flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-orange-500 via-amber-500 to-orange-600 py-2.5 text-xs font-extrabold text-white shadow-md hover:brightness-105 active:scale-98 transition"
+                  >
+                    <Map className="h-4 w-4" />
+                    🗺️ Open Interactive Map & Circle (नक्शे पर दायरा बनाएं)
+                  </button>
+
                   <div className="mt-2.5 grid grid-cols-2 gap-2">
                     <button
                       type="button"
@@ -1245,6 +1258,28 @@ export default function AdminPanel({
           </form>
         </div>
       )}
+
+      {/* Interactive Visual Geo-Fence Map Modal */}
+      <GeoFenceMapModal
+        isOpen={showMapModal}
+        onClose={() => setShowMapModal(false)}
+        initialLat={(hotelForm || hotel).geoFence?.lat}
+        initialLng={(hotelForm || hotel).geoFence?.lng}
+        initialRadius={(hotelForm || hotel).geoFence?.radiusMeters || 35}
+        hotelName={hotel.name}
+        onSave={async (geoData) => {
+          const nextGeo = {
+            ...((hotelForm || hotel).geoFence || {}),
+            enabled: true,
+            lat: geoData.lat,
+            lng: geoData.lng,
+            radiusMeters: geoData.radiusMeters
+          };
+          setHotelForm({ ...(hotelForm || hotel), geoFence: nextGeo });
+          await updateHotel({ geoFence: nextGeo });
+          setGeoStatusMsg(`✅ Map Boundary Saved: ${geoData.radiusMeters}m circle around (${geoData.lat.toFixed(4)}, ${geoData.lng.toFixed(4)})!`);
+        }}
+      />
     </div>
   );
 }
