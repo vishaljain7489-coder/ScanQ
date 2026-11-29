@@ -19,7 +19,7 @@ import {
   VolumeX
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
-import { playChime, speakHindiAlert } from '../hooks/useScanQ';
+import { playChime, speakHindiAlert, attachAudioUnlock } from '../hooks/useScanQ';
 import PinLock from './PinLock';
 
 export default function AdminPanel({
@@ -60,6 +60,8 @@ export default function AdminPanel({
     veg: true,
     description: ''
   });
+
+  React.useEffect(() => attachAudioUnlock(), []);
 
   React.useEffect(() => {
     if (!lastEvent || !soundOn) return;

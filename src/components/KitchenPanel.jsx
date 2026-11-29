@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ChefHat, Clock, Volume2, VolumeX, ArrowLeft, CheckCircle2, BellRing } from 'lucide-react';
-import { playChime, speakHindiAlert } from '../hooks/useScanQ';
+import { playChime, speakHindiAlert, attachAudioUnlock } from '../hooks/useScanQ';
 import PinLock from './PinLock';
 
 export default function KitchenPanel({
@@ -34,6 +34,8 @@ export default function KitchenPanel({
       setExitError('Invalid Admin PIN. Only Owner can exit Kitchen mode.');
     }
   };
+
+  React.useEffect(() => attachAudioUnlock(), []);
 
   React.useEffect(() => {
     if (!lastEvent || !soundOn) return;

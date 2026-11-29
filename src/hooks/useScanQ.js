@@ -1,8 +1,44 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 
+let sharedAudioCtx = null;
+
+function getAudioCtx() {
+  if (typeof window === 'undefined') return null;
+  if (!sharedAudioCtx) {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (Ctx) sharedAudioCtx = new Ctx();
+  }
+  if (sharedAudioCtx && sharedAudioCtx.state === 'suspended') {
+    sharedAudioCtx.resume().catch(() => {});
+  }
+  return sharedAudioCtx;
+}
+
+export function attachAudioUnlock() {
+  if (typeof window === 'undefined') return () => {};
+  const unlock = () => {
+    getAudioCtx();
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.getVoices();
+      const warm = new SpeechSynthesisUtterance('');
+      warm.volume = 0;
+      window.speechSynthesis.speak(warm);
+    }
+    window.removeEventListener('pointerdown', unlock);
+    window.removeEventListener('keydown', unlock);
+  };
+  window.addEventListener('pointerdown', unlock, { passive: true });
+  window.addEventListener('keydown', unlock, { passive: true });
+  return () => {
+    window.removeEventListener('pointerdown', unlock);
+    window.removeEventListener('keydown', unlock);
+  };
+}
+
 export function playChime(type = 'order') {
   try {
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const ctx = getAudioCtx();
+    if (!ctx) return;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.connect(gain);
@@ -10,7 +46,8 @@ export function playChime(type = 'order') {
 
     if (type === 'alert') {
       osc.frequency.setValueAtTime(880, ctx.currentTime);
-      osc.frequency.setValueAtTime(660, ctx.currentTime + 0.12);
+      osc.frequency.setValueAtTime(1046.5, ctx.currentTime + 0.14);
+      osc.frequency.setValueAtTime(880, ctx.currentTime + 0.28);
     } else if (type === 'success') {
       osc.frequency.setValueAtTime(523.25, ctx.currentTime);
       osc.frequency.setValueAtTime(783.99, ctx.currentTime + 0.1);
@@ -19,10 +56,10 @@ export function playChime(type = 'order') {
       osc.frequency.setValueAtTime(880, ctx.currentTime + 0.12);
     }
 
-    gain.gain.setValueAtTime(0.12, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+    gain.gain.setValueAtTime(0.32, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.45);
     osc.start();
-    osc.stop(ctx.currentTime + 0.36);
+    osc.stop(ctx.currentTime + 0.46);
   } catch {
     // Ignore audio context errors if user hasn't interacted yet
   }
