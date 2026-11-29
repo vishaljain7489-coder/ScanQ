@@ -656,22 +656,21 @@ export default function AdminPanel({
                     <button
                       type="button"
                       onClick={() => {
-                        navigator.geolocation?.getCurrentPosition((pos) => {
-                          setHotelForm({
-                            ...(hotelForm || hotel),
-                            geoFence: {
-                              ...((hotelForm || hotel).geoFence || {}),
-                              enabled: true,
-                              lat: pos.coords.latitude,
-                              lng: pos.coords.longitude,
-                              radiusMeters: (hotelForm || hotel).geoFence?.radiusMeters || 30
-                            }
-                          });
+                        navigator.geolocation?.getCurrentPosition(async (pos) => {
+                          const nextGeo = {
+                            ...((hotelForm || hotel).geoFence || {}),
+                            enabled: true,
+                            lat: pos.coords.latitude,
+                            lng: pos.coords.longitude,
+                            radiusMeters: (hotelForm || hotel).geoFence?.radiusMeters || 30
+                          };
+                          setHotelForm({ ...(hotelForm || hotel), geoFence: nextGeo });
+                          await updateHotel({ geoFence: nextGeo });
                         });
                       }}
                       className="flex-1 rounded-lg bg-slate-900 px-2.5 py-1.5 text-[11px] font-bold text-white"
                     >
-                      Set Shop GPS
+                      📍 Set Shop GPS &amp; Save
                     </button>
                     <select
                       value={(hotelForm || hotel).geoFence?.radiusMeters || 30}

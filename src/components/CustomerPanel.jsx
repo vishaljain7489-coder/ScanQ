@@ -104,57 +104,80 @@ export default function CustomerPanel({
 
   const [toast, setToast] = useState(null);
   const [submitting, setSubmitting] = useState(false);
-  const [geoCheck, setGeoCheck] = useState({ status: 'ok', message: '', distance: null });
+  const [geoCheck, setGeoCheck] = useState({ status: 'ok', message: '', distance: null, zone: 'green', allowed: 30 });
+
+  const evaluatePosition = React.useCallback((pos, gf) => {
+    const R = 6371000;
+    const toRad = (v) => (v * Math.PI) / 180;
+    const dLat = toRad(pos.coords.latitude - Number(gf.lat));
+    const dLon = toRad(pos.coords.longitude - Number(gf.lng));
+    const a =
+      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(toRad(Number(gf.lat))) *
+        Math.cos(toRad(pos.coords.latitude)) *
+        Math.sin(dLon / 2) *
+        Math.sin(dLon / 2);
+    const dist = Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+    const allowed = Number(gf.radiusMeters) || 30;
+
+    if (dist > allowed) {
+      setGeoCheck({
+        status: 'blocked',
+        distance: dist,
+        allowed,
+        zone: 'out',
+        message: `Sorry! You are ${dist}m away from the restaurant (Allowed range: ${allowed}m). Come back inside ${allowed}m to resume ordering.`
+      });
+    } else {
+      const zone = dist <= allowed * 0.5 ? 'green' : dist <= allowed * 0.8 ? 'yellow' : 'red';
+      setGeoCheck({ status: 'ok', message: '', distance: dist, allowed, zone });
+    }
+  }, []);
 
   const checkGeoFence = React.useCallback(() => {
     const gf = state?.hotel?.geoFence;
     if (!gf?.enabled || gf.lat == null || gf.lng == null) {
-      setGeoCheck({ status: 'ok', message: '', distance: null });
+      setGeoCheck({ status: 'ok', message: '', distance: null, zone: 'green', allowed: 30 });
       return;
     }
     if (!navigator.geolocation) {
-      setGeoCheck({ status: 'blocked', message: 'GPS is not supported on this device.', distance: null });
+      setGeoCheck({ status: 'blocked', message: 'Sorry! GPS is not supported on this device.', distance: null, zone: 'out', allowed: Number(gf.radiusMeters) || 30 });
       return;
     }
-    setGeoCheck({ status: 'checking', message: 'Verifying you are inside the restaurant...', distance: null });
+    setGeoCheck((prev) =>
+      prev.distance === null
+        ? { status: 'checking', message: 'Checking your distance from restaurant...', distance: null, zone: 'green', allowed: Number(gf.radiusMeters) || 30 }
+        : prev
+    );
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const R = 6371000;
-        const toRad = (v) => (v * Math.PI) / 180;
-        const dLat = toRad(pos.coords.latitude - Number(gf.lat));
-        const dLon = toRad(pos.coords.longitude - Number(gf.lng));
-        const a =
-          Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-          Math.cos(toRad(Number(gf.lat))) *
-            Math.cos(toRad(pos.coords.latitude)) *
-            Math.sin(dLon / 2) *
-            Math.sin(dLon / 2);
-        const dist = Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
-        const allowed = Number(gf.radiusMeters) || 30;
-        if (dist > allowed) {
-          setGeoCheck({
-            status: 'blocked',
-            distance: dist,
-            message: `You are ${dist}m away (Allowed range: ${allowed}m). This QR menu only opens inside the restaurant!`
-          });
-        } else {
-          setGeoCheck({ status: 'ok', message: '', distance: dist });
-        }
-      },
+      (pos) => evaluatePosition(pos, gf),
       () => {
         setGeoCheck({
           status: 'blocked',
           distance: null,
-          message: 'Please allow Location/GPS permission to open this restaurant menu.'
+          allowed: Number(gf.radiusMeters) || 30,
+          zone: 'out',
+          message: 'Sorry! Please allow Location/GPS permission to open this restaurant menu.'
         });
       },
       { enableHighAccuracy: true, timeout: 8000 }
     );
-  }, [state?.hotel?.geoFence]);
+  }, [state?.hotel?.geoFence, evaluatePosition]);
 
   React.useEffect(() => {
+    const gf = state?.hotel?.geoFence;
+    if (!gf?.enabled || gf.lat == null || gf.lng == null || !navigator.geolocation) {
+      checkGeoFence();
+      return;
+    }
     checkGeoFence();
-  }, [checkGeoFence]);
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => evaluatePosition(pos, gf),
+      () => {},
+      { enableHighAccuracy: true, maximumAge: 2000 }
+    );
+    return () => navigator.geolocation.clearWatch(watchId);
+  }, [state?.hotel?.geoFence, checkGeoFence, evaluatePosition]);
 
   // Real-time SSE notifications
   React.useEffect(() => {
@@ -406,10 +429,11 @@ export default function CustomerPanel({
   if (geoCheck.status === 'blocked') {
     return (
       <div className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center bg-[#141414] px-6 text-center text-white">
-        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-red-500/20 text-3xl">🚫</div>
-        <h1 className="mt-4 text-xl font-extrabold">{hotel.name}</h1>
+        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-red-500/20 text-3xl">😔</div>
+        <h1 className="mt-4 text-2xl font-extrabold text-red-400">Sorry!</h1>
+        <p className="mt-1 text-sm font-bold text-white">{hotel.name}</p>
         <p className="mt-2 rounded-full bg-red-500/20 px-4 py-1 text-xs font-bold text-red-300">
-          Out of Restaurant Range
+          Panel Off • Outside {geoCheck.allowed}m Range
         </p>
         <p className="mt-3 text-xs text-slate-300">{geoCheck.message}</p>
         <button
@@ -464,6 +488,26 @@ export default function CustomerPanel({
           </div>
         </div>
       </header>
+
+      {/* Live Geo-Fence Distance Meter (Green -> Yellow -> Red) */}
+      {hotel.geoFence?.enabled && geoCheck.distance !== null && (
+        <div
+          className={`px-4 py-1.5 text-center text-[11px] font-extrabold ${
+            geoCheck.zone === 'green'
+              ? 'bg-emerald-600 text-white'
+              : geoCheck.zone === 'yellow'
+              ? 'bg-amber-400 text-slate-950'
+              : 'animate-pulse bg-red-600 text-white'
+          }`}
+        >
+          📍 Distance: {geoCheck.distance}m / {geoCheck.allowed}m •{' '}
+          {geoCheck.zone === 'green'
+            ? '🟢 Inside Hotel (Safe)'
+            : geoCheck.zone === 'yellow'
+            ? '🟡 Moving Away (Caution)'
+            : '🔴 Boundary Edge — Panel will turn OFF if > ' + geoCheck.allowed + 'm!'}
+        </div>
+      )}
 
       {/* Floating Toast */}
       {toast && (
