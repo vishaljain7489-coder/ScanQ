@@ -25,7 +25,7 @@ import {
   MessageSquarePlus,
   ChefHat
 } from 'lucide-react';
-import { playChime, notifyBrowser } from '../hooks/useScanQ';
+import { playChime, notifyBrowser, calcDistanceMeters } from '../hooks/useScanQ';
 import { QRCodeSVG } from 'qrcode.react';
 
 const ORDER_STEPS = [
@@ -122,18 +122,13 @@ export default function CustomerPanel({
   const [submitting, setSubmitting] = useState(false);
   const [geoCheck, setGeoCheck] = useState({ status: 'ok', message: '', distance: null, zone: 'green', allowed: 30 });
 
+  const recentDistRef = React.useRef([]);
+
   const evaluatePosition = React.useCallback((pos, gf) => {
-    const R = 6371000;
-    const toRad = (v) => (v * Math.PI) / 180;
-    const dLat = toRad(pos.coords.latitude - Number(gf.lat));
-    const dLon = toRad(pos.coords.longitude - Number(gf.lng));
-    const a =
-      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-      Math.cos(toRad(Number(gf.lat))) *
-        Math.cos(toRad(pos.coords.latitude)) *
-        Math.sin(dLon / 2) *
-        Math.sin(dLon / 2);
-    const dist = Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+    const rawDist = calcDistanceMeters(gf.lat, gf.lng, pos.coords.latitude, pos.coords.longitude);
+    recentDistRef.current.push(rawDist);
+    if (recentDistRef.current.length > 3) recentDistRef.current.shift();
+    const dist = Math.round(recentDistRef.current.reduce((s, v) => s + v, 0) / recentDistRef.current.length);
     const allowed = Number(gf.radiusMeters) || 30;
 
     if (dist > allowed) {
@@ -190,7 +185,7 @@ export default function CustomerPanel({
     const watchId = navigator.geolocation.watchPosition(
       (pos) => evaluatePosition(pos, gf),
       () => {},
-      { enableHighAccuracy: true, maximumAge: 2000 }
+      { enableHighAccuracy: true, maximumAge: 0 }
     );
     return () => navigator.geolocation.clearWatch(watchId);
   }, [state?.hotel?.geoFence, checkGeoFence, evaluatePosition]);

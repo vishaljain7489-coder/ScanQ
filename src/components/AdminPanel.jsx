@@ -19,7 +19,7 @@ import {
   VolumeX
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
-import { playChime, speakHindiAlert, attachAudioUnlock } from '../hooks/useScanQ';
+import { playChime, speakHindiAlert, attachAudioUnlock, calcDistanceMeters, captureAccurateGPS } from '../hooks/useScanQ';
 import PinLock from './PinLock';
 
 export default function AdminPanel({
@@ -50,6 +50,7 @@ export default function AdminPanel({
   const [hotelForm, setHotelForm] = useState(null);
   const [geoStatusMsg, setGeoStatusMsg] = useState('');
   const [liveAdminDist, setLiveAdminDist] = useState(null);
+  const [liveAdminAcc, setLiveAdminAcc] = useState(null);
 
   React.useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -60,24 +61,21 @@ export default function AdminPanel({
     const gf = (hotelForm || state?.hotel)?.geoFence;
     if (tab !== 'menu' || !gf?.lat || !gf?.lng || !navigator.geolocation) {
       setLiveAdminDist(null);
+      setLiveAdminAcc(null);
       return;
     }
+    const recent = [];
     const watchId = navigator.geolocation.watchPosition(
       (pos) => {
-        const R = 6371000;
-        const toRad = (v) => (v * Math.PI) / 180;
-        const dLat = toRad(pos.coords.latitude - Number(gf.lat));
-        const dLon = toRad(pos.coords.longitude - Number(gf.lng));
-        const a =
-          Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-          Math.cos(toRad(Number(gf.lat))) *
-            Math.cos(toRad(pos.coords.latitude)) *
-            Math.sin(dLon / 2) *
-            Math.sin(dLon / 2);
-        setLiveAdminDist(Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))));
+        const d = calcDistanceMeters(gf.lat, gf.lng, pos.coords.latitude, pos.coords.longitude);
+        recent.push(d);
+        if (recent.length > 3) recent.shift();
+        const avg = Math.round(recent.reduce((s, v) => s + v, 0) / recent.length);
+        setLiveAdminDist(avg);
+        setLiveAdminAcc(Math.round(pos.coords.accuracy || 0));
       },
       () => {},
-      { enableHighAccuracy: true, maximumAge: 2000 }
+      { enableHighAccuracy: true, maximumAge: 0 }
     );
     return () => navigator.geolocation.clearWatch(watchId);
   }, [tab, hotelForm, state?.hotel]);
@@ -767,30 +765,23 @@ export default function AdminPanel({
                   <div className="mt-2 grid grid-cols-2 gap-2">
                     <button
                       type="button"
-                      onClick={() => {
-                        if (!navigator.geolocation) {
-                          setGeoStatusMsg('❌ GPS not supported on this device');
-                          return;
+                      onClick={async () => {
+                        setGeoStatusMsg('📡 Locking high-accuracy GPS (3 sec)...');
+                        try {
+                          const fix = await captureAccurateGPS(3500);
+                          const nextGeo = {
+                            ...((hotelForm || hotel).geoFence || {}),
+                            enabled: true,
+                            lat: fix.lat,
+                            lng: fix.lng,
+                            radiusMeters: (hotelForm || hotel).geoFence?.radiusMeters || 30
+                          };
+                          setHotelForm({ ...(hotelForm || hotel), geoFence: nextGeo });
+                          await updateHotel({ geoFence: nextGeo });
+                          setGeoStatusMsg(`✅ Center Saved (±${fix.accuracy}m accuracy)! Walk to gate & tap Measure.`);
+                        } catch (err) {
+                          setGeoStatusMsg(`❌ ${err.message}`);
                         }
-                        setGeoStatusMsg('📍 Capturing Center GPS...');
-                        navigator.geolocation.getCurrentPosition(
-                          async (pos) => {
-                            const nextGeo = {
-                              ...((hotelForm || hotel).geoFence || {}),
-                              enabled: true,
-                              lat: pos.coords.latitude,
-                              lng: pos.coords.longitude,
-                              radiusMeters: (hotelForm || hotel).geoFence?.radiusMeters || 30
-                            };
-                            setHotelForm({ ...(hotelForm || hotel), geoFence: nextGeo });
-                            await updateHotel({ geoFence: nextGeo });
-                            setGeoStatusMsg('✅ Center GPS Saved! Now walk to gate & tap Measure.');
-                          },
-                          (err) => {
-                            setGeoStatusMsg(`❌ GPS Error: ${err.message || 'Please allow Location permission'}`);
-                          },
-                          { enableHighAccuracy: true, timeout: 12000 }
-                        );
                       }}
                       className="rounded-lg bg-slate-900 px-2.5 py-2 text-[11px] font-bold text-white"
                     >
@@ -799,40 +790,23 @@ export default function AdminPanel({
 
                     <button
                       type="button"
-                      onClick={() => {
+                      onClick={async () => {
                         const gf = (hotelForm || hotel).geoFence;
                         if (!gf?.lat || !gf?.lng) {
                           setGeoStatusMsg('❌ First tap "1. Set Center GPS" inside the hotel!');
                           return;
                         }
-                        if (!navigator.geolocation) {
-                          setGeoStatusMsg('❌ GPS not supported on this device');
-                          return;
+                        setGeoStatusMsg('📏 Measuring high-accuracy distance (3 sec)...');
+                        try {
+                          const fix = await captureAccurateGPS(3500);
+                          const measured = Math.max(5, Math.round(calcDistanceMeters(gf.lat, gf.lng, fix.lat, fix.lng)));
+                          const nextGeo = { ...gf, enabled: true, radiusMeters: measured };
+                          setHotelForm({ ...(hotelForm || hotel), geoFence: nextGeo });
+                          await updateHotel({ geoFence: nextGeo });
+                          setGeoStatusMsg(`✅ Measured & Saved: ${measured}m (±${fix.accuracy}m GPS accuracy)!`);
+                        } catch (err) {
+                          setGeoStatusMsg(`❌ ${err.message}`);
                         }
-                        setGeoStatusMsg('📏 Measuring distance from Center...');
-                        navigator.geolocation.getCurrentPosition(
-                          async (pos) => {
-                            const R = 6371000;
-                            const toRad = (v) => (v * Math.PI) / 180;
-                            const dLat = toRad(pos.coords.latitude - Number(gf.lat));
-                            const dLon = toRad(pos.coords.longitude - Number(gf.lng));
-                            const a =
-                              Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-                              Math.cos(toRad(Number(gf.lat))) *
-                                Math.cos(toRad(pos.coords.latitude)) *
-                                Math.sin(dLon / 2) *
-                                Math.sin(dLon / 2);
-                            const measured = Math.max(5, Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))));
-                            const nextGeo = { ...gf, enabled: true, radiusMeters: measured };
-                            setHotelForm({ ...(hotelForm || hotel), geoFence: nextGeo });
-                            await updateHotel({ geoFence: nextGeo });
-                            setGeoStatusMsg(`✅ Measured & Saved Range: ${measured}m!`);
-                          },
-                          (err) => {
-                            setGeoStatusMsg(`❌ GPS Error: ${err.message || 'Please allow Location permission'}`);
-                          },
-                          { enableHighAccuracy: true, timeout: 12000 }
-                        );
                       }}
                       className="rounded-lg bg-orange-500 px-2.5 py-2 text-[11px] font-bold text-white hover:bg-orange-600"
                     >
@@ -842,7 +816,8 @@ export default function AdminPanel({
 
                   {liveAdminDist !== null && (
                     <div className="mt-2 rounded-lg bg-orange-100 px-2.5 py-1.5 text-[11px] font-extrabold text-orange-900">
-                      📍 Live Distance from Center: {liveAdminDist}m
+                      📍 Live Distance: {liveAdminDist}m{' '}
+                      {liveAdminAcc ? <span className="font-semibold text-orange-700">(GPS ±{liveAdminAcc}m)</span> : null}
                     </div>
                   )}
                   {geoStatusMsg && (

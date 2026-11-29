@@ -65,6 +65,84 @@ export function playChime(type = 'order') {
   }
 }
 
+export function calcDistanceMeters(lat1, lon1, lat2, lon2) {
+  const R = 6371000;
+  const toRad = (v) => (v * Math.PI) / 180;
+  const dLat = toRad(Number(lat2) - Number(lat1));
+  const dLon = toRad(Number(lon2) - Number(lon1));
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(Number(lat1))) *
+      Math.cos(toRad(Number(lat2))) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+export function captureAccurateGPS(durationMs = 3500) {
+  return new Promise((resolve, reject) => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      return reject(new Error('GPS not supported on this device.'));
+    }
+    const samples = [];
+    let settled = false;
+    let watchId = null;
+
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+      if (samples.length === 0) {
+        return reject(new Error('Could not get GPS lock. Please turn ON High-Accuracy Location.'));
+      }
+      // Sort by best accuracy (smallest meters) and take top 4
+      const sorted = [...samples].sort((a, b) => a.accuracy - b.accuracy).slice(0, 4);
+      let weightSum = 0;
+      let latSum = 0;
+      let lngSum = 0;
+      for (const s of sorted) {
+        const w = 1 / Math.max(1, s.accuracy);
+        weightSum += w;
+        latSum += s.lat * w;
+        lngSum += s.lng * w;
+      }
+      resolve({
+        lat: latSum / weightSum,
+        lng: lngSum / weightSum,
+        accuracy: Math.round(sorted[0].accuracy)
+      });
+    };
+
+    const timer = setTimeout(finish, durationMs);
+    watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        samples.push({
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          accuracy: pos.coords.accuracy || 50
+        });
+        // If we already have a very sharp lock (<= 8m) and >= 2 samples, finish early!
+        if (pos.coords.accuracy <= 8 && samples.length >= 2) {
+          clearTimeout(timer);
+          finish();
+        }
+      },
+      (err) => {
+        if (samples.length > 0) {
+          clearTimeout(timer);
+          finish();
+        } else {
+          clearTimeout(timer);
+          if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+          settled = true;
+          reject(new Error(err.message || 'Please allow Location/GPS permission.'));
+        }
+      },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 12000 }
+    );
+  });
+}
+
 export function notifyBrowser(title, body) {
   if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
     new Notification(title, { body });
