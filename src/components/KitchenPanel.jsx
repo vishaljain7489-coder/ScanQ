@@ -146,6 +146,17 @@ export default function KitchenPanel({
             </div>
 
             <button
+              onClick={() => {
+                playChime('alert');
+                speakHindiAlert('order_created', { tableNumber: 1 });
+              }}
+              className="rounded-full bg-orange-500/20 px-3 py-2 text-xs font-bold text-orange-300 hover:bg-orange-500/30"
+              title="Test Sound & Hindi Voice"
+            >
+              🔊 Test
+            </button>
+
+            <button
               onClick={() => setSoundOn((s) => !s)}
               className={`flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-bold ${
                 soundOn ? 'bg-emerald-500/20 text-emerald-300' : 'bg-white/10 text-slate-400'

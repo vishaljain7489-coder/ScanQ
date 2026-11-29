@@ -272,8 +272,19 @@ export default function AdminPanel({
             </div>
           </div>
 
-          <button
-            onClick={() => setSoundOn((s) => !s)}
+          <div className="flex items-center gap-1.5">
+            <button
+              onClick={() => {
+                playChime('alert');
+                speakHindiAlert('order_created', { tableNumber: 1 });
+              }}
+              className="rounded-full bg-orange-500/20 px-2.5 py-1.5 text-[11px] font-bold text-orange-300 hover:bg-orange-500/30"
+              title="Test Sound & Hindi Voice"
+            >
+              🔊 Test
+            </button>
+            <button
+              onClick={() => setSoundOn((s) => !s)}
             className={`flex items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-bold ${
               soundOn ? 'bg-emerald-500/20 text-emerald-300' : 'bg-white/10 text-slate-400'
             }`}
@@ -281,6 +292,7 @@ export default function AdminPanel({
             {soundOn ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
             {soundOn ? 'Sound' : 'Muted'}
           </button>
+          </div>
         </div>
       </header>
 

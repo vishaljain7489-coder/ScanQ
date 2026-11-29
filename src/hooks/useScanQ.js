@@ -94,6 +94,7 @@ export function speakHindiAlert(type, payload = {}) {
 
     if (!text) return;
     window.speechSynthesis.cancel();
+    window.speechSynthesis.resume();
     const utter = new SpeechSynthesisUtterance(text);
     utter.lang = 'hi-IN';
     utter.rate = 0.95;
