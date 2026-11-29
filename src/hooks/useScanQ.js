@@ -65,11 +65,20 @@ export function speakHindiText(text, gender = 'female') {
     setTimeout(() => {
       const utter = new SpeechSynthesisUtterance(text);
       utter.lang = 'hi-IN';
-      utter.rate = 0.92;
+      utter.rate = 0.95;
       utter.volume = 1;
-      const voice = pickHindiVoice(gender);
-      if (voice) utter.voice = voice;
-      utter.pitch = gender === 'male' ? 0.85 : 1.08;
+      const voices = window.speechSynthesis.getVoices() || [];
+      const hiVoices = voices.filter(
+        (v) => v.lang?.toLowerCase().startsWith('hi') || v.name?.toLowerCase().includes('hindi')
+      );
+      if (hiVoices.length > 0 && gender === 'male') {
+        const male = hiVoices.find((v) =>
+          ['madhur', 'hemant', 'prabhat', 'male', 'ravi'].some((h) => v.name.toLowerCase().includes(h))
+        );
+        utter.voice = male || hiVoices[0];
+      } else if (hiVoices.length > 0) {
+        utter.voice = hiVoices[0];
+      }
       window.speechSynthesis.speak(utter);
     }, 60);
   } catch {
