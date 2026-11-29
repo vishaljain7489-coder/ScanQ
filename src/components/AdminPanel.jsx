@@ -31,6 +31,9 @@ export default function AdminPanel({
   confirmPayment,
   confirmTablePayments,
   resolveServiceRequest,
+  deleteOrder,
+  restoreOrder,
+  purgeOrder,
   updateHotel,
   addMenuItem,
   updateMenuItem,
@@ -82,6 +85,12 @@ export default function AdminPanel({
   const menu = state?.menu || [];
   const serviceRequests = state?.serviceRequests || [];
   const feedbacks = state?.feedbacks || [];
+  const recycleBin = state?.recycleBin || [];
+  const tableTokens = state?.tableTokens || {};
+  const [showRecycle, setShowRecycle] = useState(false);
+  const [purgeTarget, setPurgeTarget] = useState(null);
+  const [purgePin, setPurgePin] = useState('');
+  const [purgeError, setPurgeError] = useState('');
   const pendingRequests = serviceRequests.filter((s) => s.status === 'pending');
 
   const stats = useMemo(() => {
@@ -405,13 +414,65 @@ export default function AdminPanel({
           </div>
         )}
 
-        {/* TAB 2: ORDERS & 1-CLICK BILLING */}
+        {/* TAB 2: ORDERS, 1-CLICK BILLING & RECYCLE BIN */}
         {tab === 'orders' && (
           <div className="mt-4 space-y-3">
-            <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
-              All Orders ({orders.length})
-            </h2>
-            {orders.length === 0 ? (
+            <div className="flex items-center justify-between">
+              <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+                {showRecycle ? `🗑️ Recycle Bin (${recycleBin.length})` : `All Orders (${orders.length})`}
+              </h2>
+              <button
+                onClick={() => setShowRecycle((r) => !r)}
+                className={`rounded-full px-3 py-1 text-xs font-bold ${
+                  showRecycle ? 'bg-slate-900 text-white' : 'border border-slate-300 bg-white text-slate-700'
+                }`}
+              >
+                {showRecycle ? '← Back to Orders' : `🗑️ Recycle Bin (${recycleBin.length})`}
+              </button>
+            </div>
+
+            {showRecycle ? (
+              recycleBin.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-xs text-slate-500">
+                  Recycle Bin is empty.
+                </div>
+              ) : (
+                recycleBin.map((item) => (
+                  <div key={item.id} className="rounded-2xl border border-red-200 bg-red-50/50 p-4">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-extrabold text-slate-900">
+                        Table #{item.tableNumber} • {item.id} ({hotel.currency}
+                        {item.total})
+                      </span>
+                      <span className="text-[10px] text-slate-500">
+                        Deleted: {new Date(item.deletedAt).toLocaleTimeString()}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-slate-600">
+                      {item.items.map((i) => `${i.qty}× ${i.name}`).join(', ')}
+                    </p>
+                    <div className="mt-3 flex gap-2">
+                      <button
+                        onClick={() => restoreOrder(item.id)}
+                        className="rounded-full bg-emerald-600 px-3.5 py-1.5 text-xs font-bold text-white"
+                      >
+                        ♻️ Restore
+                      </button>
+                      <button
+                        onClick={() => {
+                          setPurgeTarget(item.id);
+                          setPurgePin('');
+                          setPurgeError('');
+                        }}
+                        className="rounded-full bg-red-600 px-3.5 py-1.5 text-xs font-bold text-white"
+                      >
+                        Permanent Delete (PIN)
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )
+            ) : orders.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-xs text-slate-500">
                 No orders yet. Place a test order from Table #5.
               </div>
@@ -461,14 +522,23 @@ export default function AdminPanel({
                         {hotel.currency}
                         {order.total}
                       </span>
-                      {!isPaid && (
+                      <div className="flex items-center gap-2">
+                        {!isPaid && (
+                          <button
+                            onClick={() => confirmPayment(order.id)}
+                            className="rounded-full bg-emerald-600 px-4 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-emerald-500"
+                          >
+                            Confirm Payment &amp; Send Bill
+                          </button>
+                        )}
                         <button
-                          onClick={() => confirmPayment(order.id)}
-                          className="rounded-full bg-emerald-600 px-4 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-emerald-500"
+                          onClick={() => deleteOrder(order.id)}
+                          className="rounded-full border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-600 hover:bg-red-100"
+                          title="Move to Recycle Bin"
                         >
-                          Confirm Payment & Send Bill
+                          🗑️
                         </button>
-                      )}
+                      </div>
                     </div>
                   </div>
                 );
@@ -805,7 +875,10 @@ export default function AdminPanel({
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
               {Array.from({ length: hotel.totalTables || 10 }, (_, idx) => {
                 const tableNum = idx + 1;
-                const tableUrl = `${origin}/r/${slug}/table/${tableNum}`;
+                const sig = tableTokens[tableNum];
+                const tableUrl = sig
+                  ? `${origin}/q/${slug}/${tableNum}/${sig}`
+                  : `${origin}/r/${slug}/table/${tableNum}`;
                 return (
                   <div
                     key={tableNum}
@@ -861,6 +934,55 @@ export default function AdminPanel({
           })}
         </div>
       </nav>
+
+      {/* Permanent Delete Admin PIN Modal */}
+      {purgeTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setPurgeError('');
+              try {
+                await purgeOrder(purgeTarget, purgePin);
+                setPurgeTarget(null);
+              } catch (err) {
+                setPurgeError(err.message || 'Wrong Admin PIN');
+              }
+            }}
+            className="w-full max-w-xs rounded-3xl bg-white p-5 text-center shadow-2xl"
+          >
+            <h3 className="text-sm font-extrabold text-slate-900">Admin PIN Required</h3>
+            <p className="mt-1 text-[11px] text-slate-500">
+              Enter Owner&apos;s Admin PIN to permanently delete {purgeTarget}.
+            </p>
+            <input
+              type="password"
+              inputMode="numeric"
+              value={purgePin}
+              onChange={(e) => setPurgePin(e.target.value)}
+              placeholder="Admin PIN"
+              autoFocus
+              className="mt-3 w-full rounded-xl border border-slate-300 py-2.5 text-center text-base font-extrabold tracking-widest"
+            />
+            {purgeError && <p className="mt-1.5 text-[11px] font-bold text-red-600">{purgeError}</p>}
+            <div className="mt-4 flex gap-2">
+              <button
+                type="submit"
+                className="flex-1 rounded-full bg-red-600 py-2 text-xs font-extrabold text-white"
+              >
+                Delete Forever
+              </button>
+              <button
+                type="button"
+                onClick={() => setPurgeTarget(null)}
+                className="rounded-full border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700"
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

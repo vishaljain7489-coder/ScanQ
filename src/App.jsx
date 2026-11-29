@@ -14,6 +14,15 @@ function parseRoute(path) {
   if (path.startsWith('/superadmin')) {
     return { view: 'superadmin', slug: 'royal-spice' };
   }
+  const signedTable = path.match(/^\/q\/([^/]+)\/(\d+)\/([a-f0-9]+)/i);
+  if (signedTable) {
+    return {
+      view: 'table',
+      slug: signedTable[1],
+      tableNum: Math.max(1, Number(signedTable[2])),
+      tableSig: signedTable[3]
+    };
+  }
   const tenantTable = path.match(/^\/r\/([^/]+)\/table\/(\d+)/);
   if (tenantTable) {
     return { view: 'table', slug: tenantTable[1], tableNum: Math.max(1, Number(tenantTable[2])) };
@@ -75,6 +84,8 @@ export default function App() {
     return (
       <CustomerPanel
         tableNumber={route.tableNum}
+        tableSig={route.tableSig || null}
+        slug={route.slug}
         state={scanq.state}
         connected={scanq.connected}
         navigate={navigate}
@@ -95,6 +106,7 @@ export default function App() {
         verifyPin={scanq.verifyPin}
         updateOrderStatus={scanq.updateOrderStatus}
         resolveServiceRequest={scanq.resolveServiceRequest}
+        deleteOrder={scanq.deleteOrder}
         lastEvent={lastEvent}
       />
     );
@@ -111,6 +123,9 @@ export default function App() {
         confirmPayment={scanq.confirmPayment}
         confirmTablePayments={scanq.confirmTablePayments}
         resolveServiceRequest={scanq.resolveServiceRequest}
+        deleteOrder={scanq.deleteOrder}
+        restoreOrder={scanq.restoreOrder}
+        purgeOrder={scanq.purgeOrder}
         updateHotel={scanq.updateHotel}
         addMenuItem={scanq.addMenuItem}
         updateMenuItem={scanq.updateMenuItem}

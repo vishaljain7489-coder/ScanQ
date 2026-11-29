@@ -2,7 +2,23 @@ import express from 'express';
 import cors from 'cors';
 import fs from 'fs';
 import path from 'path';
+import crypto from 'crypto';
 import { fileURLToPath } from 'url';
+
+const SIGNING_SECRET = process.env.SCANQ_SECRET || 'scanq-secure-hmac-key-2026';
+
+function signTable(slug, tableNumber) {
+  return crypto
+    .createHmac('sha256', SIGNING_SECRET)
+    .update(`${slug}:${Number(tableNumber)}`)
+    .digest('hex')
+    .slice(0, 12);
+}
+
+function verifyTableSig(slug, tableNumber, sig) {
+  if (!sig) return false;
+  return signTable(slug, tableNumber) === String(sig);
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -75,7 +91,8 @@ function createDefaultRestaurant(slug = 'royal-spice', name = 'Royal Spice Kitch
     ],
     orders: [],
     serviceRequests: [],
-    feedbacks: []
+    feedbacks: [],
+    recycleBin: []
   };
 }
 
@@ -174,7 +191,26 @@ app.get('/api/events', (req, res) => {
 
 app.get('/api/state', (req, res) => {
   const tenant = getTenant(req);
-  res.json({ ...tenant, isServiceActive: isSubscriptionActive(tenant.subscription) });
+  const tableTokens = {};
+  for (let i = 1; i <= (tenant.hotel.totalTables || 10); i++) {
+    tableTokens[i] = signTable(tenant.slug, i);
+  }
+  res.json({
+    ...tenant,
+    recycleBin: tenant.recycleBin || [],
+    tableTokens,
+    isServiceActive: isSubscriptionActive(tenant.subscription)
+  });
+});
+
+app.get('/api/verify-table', (req, res) => {
+  const tenant = getTenant(req);
+  const table = Number(req.query.table);
+  const sig = req.query.sig;
+  if (!verifyTableSig(tenant.slug, table, sig)) {
+    return res.status(403).json({ ok: false, error: 'Tampered or invalid Table QR URL!' });
+  }
+  res.json({ ok: true, table, slug: tenant.slug });
 });
 
 // Super Admin APIs (For Vishal's SaaS Business)
@@ -496,9 +532,12 @@ app.post('/api/orders', (req, res) => {
   if (!isSubscriptionActive(tenant.subscription)) {
     return res.status(403).json({ error: 'Restaurant subscription is paused or expired. Please contact ScanQ.' });
   }
-  const { tableNumber, items, paymentMethod, customerNote = '', utrNumber = '', customerLat, customerLng } = req.body;
+  const { tableNumber, tableSig, items, paymentMethod, customerNote = '', utrNumber = '', customerLat, customerLng } = req.body;
   if (!tableNumber || !Array.isArray(items) || items.length === 0) {
     return res.status(400).json({ error: 'Table number and items are required' });
+  }
+  if (tableSig && !verifyTableSig(tenant.slug, tableNumber, tableSig)) {
+    return res.status(403).json({ error: 'Invalid or tampered Table QR! Please scan the official QR on your table.' });
   }
 
   // Geo-Fencing check (20m-50m radius around restaurant)
@@ -685,6 +724,49 @@ app.post('/api/feedback', (req, res) => {
   saveStore();
   broadcast(tenant.slug, 'feedback_added', fb);
   res.status(201).json(fb);
+});
+
+// Soft-delete order to Recycle Bin
+app.delete('/api/orders/:id', (req, res) => {
+  const tenant = getTenant(req);
+  const idx = tenant.orders.findIndex((o) => o.id === req.params.id);
+  if (idx === -1) return res.status(404).json({ error: 'Order not found' });
+  const [removed] = tenant.orders.splice(idx, 1);
+  if (!Array.isArray(tenant.recycleBin)) tenant.recycleBin = [];
+  removed.deletedAt = new Date().toISOString();
+  tenant.recycleBin.unshift(removed);
+  saveStore();
+  broadcast(tenant.slug, 'order_deleted', removed);
+  res.json({ ok: true, removed });
+});
+
+// Restore order from Recycle Bin
+app.post('/api/recycle-bin/:id/restore', (req, res) => {
+  const tenant = getTenant(req);
+  if (!Array.isArray(tenant.recycleBin)) tenant.recycleBin = [];
+  const idx = tenant.recycleBin.findIndex((o) => o.id === req.params.id);
+  if (idx === -1) return res.status(404).json({ error: 'Item not found in Recycle Bin' });
+  const [restored] = tenant.recycleBin.splice(idx, 1);
+  delete restored.deletedAt;
+  tenant.orders.unshift(restored);
+  saveStore();
+  broadcast(tenant.slug, 'order_restored', restored);
+  res.json({ ok: true, restored });
+});
+
+// Permanently delete from Recycle Bin (Admin PIN required!)
+app.delete('/api/recycle-bin/:id', (req, res) => {
+  const tenant = getTenant(req);
+  const pin = req.body?.pin || req.query.pin;
+  const expected = tenant.hotel.adminPin || '1234';
+  if (String(pin) !== String(expected)) {
+    return res.status(401).json({ error: 'Invalid Admin PIN! Only Owner can permanently delete.' });
+  }
+  if (!Array.isArray(tenant.recycleBin)) tenant.recycleBin = [];
+  tenant.recycleBin = tenant.recycleBin.filter((o) => o.id !== req.params.id);
+  saveStore();
+  broadcast(tenant.slug, 'recycle_purged', { id: req.params.id });
+  res.json({ ok: true });
 });
 
 app.use('/logos', express.static(path.join(__dirname, 'logos')));

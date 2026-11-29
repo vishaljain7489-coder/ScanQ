@@ -10,6 +10,7 @@ export default function KitchenPanel({
   verifyPin,
   updateOrderStatus,
   resolveServiceRequest,
+  deleteOrder,
   lastEvent
 }) {
   const [unlocked, setUnlocked] = useState(
@@ -320,6 +321,15 @@ export default function KitchenPanel({
                       </button>
                     </div>
                   </div>
+                )}
+
+                {order.orderStatus === 'delivered' && deleteOrder && (
+                  <button
+                    onClick={() => deleteOrder(order.id)}
+                    className="mt-3 w-full rounded-full border border-red-500/40 bg-red-500/15 py-2 text-xs font-bold text-red-300 hover:bg-red-500/25"
+                  >
+                    🗑️ Move to Recycle Bin
+                  </button>
                 )}
               </div>
             ))}

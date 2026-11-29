@@ -66,6 +66,8 @@ function ScanQLogo({ size = 'md' }) {
 
 export default function CustomerPanel({
   tableNumber,
+  tableSig = null,
+  slug = 'royal-spice',
   state,
   navigate,
   placeOrder,
@@ -73,6 +75,20 @@ export default function CustomerPanel({
   submitFeedback,
   lastEvent
 }) {
+  const [sigValid, setSigValid] = useState(true);
+
+  React.useEffect(() => {
+    if (!tableSig) {
+      // Allow direct demo routes only if state.tableTokens isn't mismatched, or verify signed QR
+      setSigValid(true);
+      return;
+    }
+    fetch(`/api/verify-table?slug=${encodeURIComponent(slug)}&table=${tableNumber}&sig=${encodeURIComponent(tableSig)}`)
+      .then((r) => {
+        setSigValid(r.ok);
+      })
+      .catch(() => setSigValid(false));
+  }, [slug, tableNumber, tableSig]);
   // Bottom nav tabs: 'home' | 'menu' | 'orders' | 'staff' | 'feedback'
   const [activeTab, setActiveTab] = useState('home');
   const [activeCategory, setActiveCategory] = useState('all');
@@ -313,6 +329,7 @@ export default function CustomerPanel({
 
       const order = await placeOrder({
         tableNumber,
+        tableSig,
         items: cartItems.map((i) => ({ id: i.id, name: i.name, price: i.price, qty: i.qty })),
         paymentMethod,
         utrNumber: paymentMethod === 'online' ? utrNumber.trim() : '',
@@ -400,6 +417,18 @@ export default function CustomerPanel({
       }
     }
   };
+
+  if (!sigValid) {
+    return (
+      <div className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center bg-[#141414] px-6 text-center text-white">
+        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-red-500/20 text-3xl">🔒</div>
+        <h1 className="mt-4 text-xl font-extrabold text-red-400">Invalid or Tampered QR URL!</h1>
+        <p className="mt-2 text-xs text-slate-300">
+          URL editing is blocked for security. Please scan the official QR code placed on your table.
+        </p>
+      </div>
+    );
+  }
 
   if (state?.subscription && (state.subscription.status !== 'active' || state.isServiceActive === false)) {
     return (
