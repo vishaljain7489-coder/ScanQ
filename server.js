@@ -37,11 +37,13 @@ function createDefaultRestaurant(slug = 'royal-spice', name = 'Royal Spice Kitch
     },
     subscription: {
       ownerName,
+      ownerEmail: slug === 'royal-spice' ? 'owner@royalspice.com' : `${slug}@scanq.in`,
+      ownerPassword: 'password123',
       ownerPhone: '9876543210',
       planName: 'Monthly (₹999)',
       planPrice: 999,
       setupFee: 2500,
-      status: 'active', // 'active' | 'suspended'
+      status: 'active', // 'active' | 'suspended' | 'expired'
       expiresAt: nextMonth.toISOString().slice(0, 10)
     },
     categories: [
@@ -176,7 +178,16 @@ app.get('/api/state', (req, res) => {
 
 // Super Admin APIs (For Vishal's SaaS Business)
 app.post('/api/leads', (req, res) => {
-  const { hotelName, ownerName, ownerPhone, cityArea = '', totalTables = 10, planName = 'Monthly (₹999)' } = req.body;
+  const {
+    hotelName,
+    ownerName,
+    ownerEmail = '',
+    ownerPassword = '',
+    ownerPhone,
+    cityArea = '',
+    totalTables = 10,
+    planName = 'Monthly (₹999)'
+  } = req.body;
   if (!hotelName?.trim() || !ownerPhone?.trim()) {
     return res.status(400).json({ error: 'Hotel name and phone are required' });
   }
@@ -185,6 +196,8 @@ app.post('/api/leads', (req, res) => {
     id: `LEAD-${Date.now()}`,
     hotelName: hotelName.trim(),
     ownerName: (ownerName || 'Owner').trim(),
+    ownerEmail: ownerEmail.trim().toLowerCase(),
+    ownerPassword: ownerPassword.trim() || `SQ${Math.floor(1000 + Math.random() * 9000)}`,
     ownerPhone: ownerPhone.trim(),
     cityArea: cityArea.trim(),
     totalTables: Math.max(1, Number(totalTables) || 10),
@@ -199,6 +212,15 @@ app.post('/api/leads', (req, res) => {
 
 app.get('/api/superadmin/leads', (req, res) => {
   res.json(saasStore.leads || []);
+});
+
+app.post('/api/superadmin/leads/:id/reject', (req, res) => {
+  const leads = saasStore.leads || [];
+  const lead = leads.find((l) => l.id === req.params.id);
+  if (!lead) return res.status(404).json({ error: 'Lead not found' });
+  lead.status = 'rejected';
+  saveStore();
+  res.json({ ok: true, lead });
 });
 
 app.post('/api/superadmin/leads/:id/approve', (req, res) => {
@@ -222,6 +244,8 @@ app.post('/api/superadmin/leads/:id/approve', (req, res) => {
 
   restaurant.subscription = {
     ownerName: lead.ownerName,
+    ownerEmail: lead.ownerEmail || `${slug}@scanq.in`,
+    ownerPassword: lead.ownerPassword || 'password123',
     ownerPhone: lead.ownerPhone,
     planName: lead.planName,
     planPrice,
@@ -305,6 +329,43 @@ app.patch('/api/superadmin/restaurants/:slug', (req, res) => {
   res.json(tenant.subscription);
 });
 
+// Restaurant Portal Login (Email + Password)
+app.post('/api/portal/login', (req, res) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const password = String(req.body?.password || '').trim();
+  if (!email || !password) return res.status(400).json({ error: 'Email and Password are required' });
+
+  const match = Object.values(saasStore.restaurants).find(
+    (r) => (r.subscription?.ownerEmail || '').toLowerCase() === email && r.subscription?.ownerPassword === password
+  );
+
+  if (!match) {
+    // Check if still pending or rejected in leads
+    const pendingLead = (saasStore.leads || []).find((l) => (l.ownerEmail || '').toLowerCase() === email);
+    if (pendingLead) {
+      if (pendingLead.status === 'pending') {
+        return res.status(403).json({ error: 'Your KYC is Pending approval by ScanQ Team. We will call you soon!' });
+      }
+      if (pendingLead.status === 'rejected') {
+        return res.status(403).json({ error: 'Your registration was rejected. Please contact ScanQ.' });
+      }
+    }
+    return res.status(401).json({ error: 'Invalid Email or Password' });
+  }
+
+  if (!isSubscriptionActive(match.subscription)) {
+    return res.status(403).json({ error: 'Your subscription is paused or expired. Contact ScanQ.' });
+  }
+
+  res.json({
+    slug: match.slug,
+    name: match.hotel.name,
+    tagline: match.hotel.tagline,
+    hotelCode: match.hotel.hotelCode,
+    ownerEmail: match.subscription.ownerEmail
+  });
+});
+
 // Connect Device via Main Hotel Code
 app.post('/api/connect', (req, res) => {
   const code = String(req.body?.hotelCode || '')
@@ -341,7 +402,7 @@ app.post('/api/auth/verify', (req, res) => {
 
 app.put('/api/hotel', (req, res) => {
   const tenant = getTenant(req);
-  const { name, tagline, totalTables, gstPercent, upiId, adminPin, kitchenPin } = req.body;
+  const { name, tagline, totalTables, gstPercent, upiId, adminPin, kitchenPin, ownerPassword } = req.body;
   tenant.hotel = {
     ...tenant.hotel,
     ...(name !== undefined ? { name } : {}),
@@ -352,6 +413,9 @@ app.put('/api/hotel', (req, res) => {
     ...(adminPin !== undefined && adminPin.trim() ? { adminPin: adminPin.trim() } : {}),
     ...(kitchenPin !== undefined && kitchenPin.trim() ? { kitchenPin: kitchenPin.trim() } : {})
   };
+  if (ownerPassword !== undefined && ownerPassword.trim()) {
+    tenant.subscription.ownerPassword = ownerPassword.trim();
+  }
   saveStore();
   broadcast(tenant.slug, 'hotel_updated', tenant.hotel);
   res.json(tenant.hotel);

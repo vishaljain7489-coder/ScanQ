@@ -42,6 +42,11 @@ export default function SuperAdminPanel({ navigate }) {
     loadList();
   };
 
+  const rejectLead = async (id) => {
+    await fetch(`/api/superadmin/leads/${id}/reject`, { method: 'POST' });
+    loadList();
+  };
+
   useEffect(() => {
     loadList();
   }, []);
@@ -238,15 +243,29 @@ export default function SuperAdminPanel({ navigate }) {
                             {l.hotelName} ({l.totalTables} Tables)
                           </p>
                           <p className="text-[11px] text-slate-600">
-                            {l.ownerName} • {l.ownerPhone} • {l.cityArea} • {l.planName}
+                            {l.ownerName} • 📞 {l.ownerPhone} • ✉️ {l.ownerEmail || 'N/A'} • {l.cityArea} • {l.planName}
                           </p>
                         </div>
-                        <button
-                          onClick={() => approveLead(l.id)}
-                          className="rounded-full bg-emerald-600 px-3.5 py-1.5 text-xs font-extrabold text-white hover:bg-emerald-500"
-                        >
-                          Approve &amp; Activate
-                        </button>
+                        <div className="flex items-center gap-1.5">
+                          <a
+                            href={`tel:${l.ownerPhone}`}
+                            className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700"
+                          >
+                            Call
+                          </a>
+                          <button
+                            onClick={() => approveLead(l.id)}
+                            className="rounded-full bg-emerald-600 px-3.5 py-1.5 text-xs font-extrabold text-white hover:bg-emerald-500"
+                          >
+                            Approve
+                          </button>
+                          <button
+                            onClick={() => rejectLead(l.id)}
+                            className="rounded-full bg-red-100 px-3 py-1.5 text-xs font-bold text-red-700 hover:bg-red-200"
+                          >
+                            Reject
+                          </button>
+                        </div>
                       </div>
                     ))}
                 </div>

@@ -16,6 +16,8 @@ export default function LandingHub({ navigate }) {
   const [form, setForm] = useState({
     hotelName: '',
     ownerName: '',
+    ownerEmail: '',
+    ownerPassword: '',
     ownerPhone: '',
     cityArea: '',
     totalTables: 10,
@@ -38,6 +40,8 @@ export default function LandingHub({ navigate }) {
         setForm({
           hotelName: '',
           ownerName: '',
+          ownerEmail: '',
+          ownerPassword: '',
           ownerPhone: '',
           cityArea: '',
           totalTables: 10,
@@ -76,13 +80,13 @@ export default function LandingHub({ navigate }) {
               onClick={() => navigate('/connect')}
               className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-white/20"
             >
-              <KeyRound className="h-3.5 w-3.5 text-orange-400" /> Staff Login
+              <KeyRound className="h-3.5 w-3.5 text-orange-400" /> Login
             </button>
             <a
               href="#register"
               className="rounded-full bg-orange-500 px-4 py-1.5 text-xs font-extrabold text-white hover:bg-orange-600"
             >
-              Get ScanQ
+              Sign Up
             </a>
           </div>
         </div>
@@ -313,6 +317,24 @@ export default function LandingHub({ navigate }) {
                   placeholder="WhatsApp / Phone"
                   value={form.ownerPhone}
                   onChange={(e) => setForm({ ...form, ownerPhone: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs focus:border-orange-500 focus:outline-none"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <input
+                  type="email"
+                  required
+                  placeholder="Login Email ID"
+                  value={form.ownerEmail}
+                  onChange={(e) => setForm({ ...form, ownerEmail: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs focus:border-orange-500 focus:outline-none"
+                />
+                <input
+                  type="password"
+                  required
+                  placeholder="Create Password"
+                  value={form.ownerPassword}
+                  onChange={(e) => setForm({ ...form, ownerPassword: e.target.value })}
                   className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs focus:border-orange-500 focus:outline-none"
                 />
               </div>

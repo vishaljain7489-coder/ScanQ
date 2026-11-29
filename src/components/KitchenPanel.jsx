@@ -20,6 +20,22 @@ export default function KitchenPanel({
     () => (typeof window !== 'undefined' && localStorage.getItem('scanq_voice_gender')) || 'female'
   );
   const [filter, setFilter] = useState('active');
+  const [exitModalOpen, setExitModalOpen] = useState(false);
+  const [exitPin, setExitPin] = useState('');
+  const [exitError, setExitError] = useState('');
+
+  const handleExitWithAdminPin = async (e) => {
+    e.preventDefault();
+    setExitError('');
+    try {
+      await verifyPin('admin', exitPin);
+      sessionStorage.removeItem('scanq_kitchen');
+      setExitModalOpen(false);
+      navigate('/connect');
+    } catch {
+      setExitError('Invalid Admin PIN. Only Owner can exit Kitchen mode.');
+    }
+  };
 
   React.useEffect(() => {
     if (!lastEvent || !soundOn) return;
@@ -77,8 +93,13 @@ export default function KitchenPanel({
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <button
-              onClick={() => navigate('/')}
+              onClick={() => {
+                setExitPin('');
+                setExitError('');
+                setExitModalOpen(true);
+              }}
               className="rounded-xl bg-white/10 p-2 text-slate-200 hover:bg-white/20"
+              title="Exit Kitchen (Admin PIN required)"
             >
               <ArrowLeft className="h-4 w-4" />
             </button>
@@ -310,6 +331,46 @@ export default function KitchenPanel({
           </div>
         )}
       </main>
+
+      {/* Anti-Tamper Exit Lock Modal */}
+      {exitModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+          <form
+            onSubmit={handleExitWithAdminPin}
+            className="w-full max-w-xs rounded-3xl border border-white/15 bg-slate-900 p-5 text-center shadow-2xl"
+          >
+            <h3 className="text-sm font-extrabold text-white">Admin PIN Required to Exit</h3>
+            <p className="mt-1 text-[11px] text-slate-400">
+              Kitchen staff cannot exit or switch panels without Owner&apos;s Admin PIN.
+            </p>
+            <input
+              type="password"
+              inputMode="numeric"
+              value={exitPin}
+              onChange={(e) => setExitPin(e.target.value)}
+              placeholder="Admin PIN"
+              autoFocus
+              className="mt-3 w-full rounded-xl border border-white/15 bg-slate-950 py-2.5 text-center text-base font-extrabold tracking-widest text-white"
+            />
+            {exitError && <p className="mt-1.5 text-[11px] font-semibold text-red-400">{exitError}</p>}
+            <div className="mt-4 flex gap-2">
+              <button
+                type="submit"
+                className="flex-1 rounded-full bg-orange-500 py-2 text-xs font-extrabold text-white"
+              >
+                Unlock &amp; Exit
+              </button>
+              <button
+                type="button"
+                onClick={() => setExitModalOpen(false)}
+                className="rounded-full border border-white/15 px-4 py-2 text-xs font-bold text-slate-300"
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
