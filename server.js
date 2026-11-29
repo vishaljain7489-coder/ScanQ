@@ -517,9 +517,6 @@ app.post('/api/orders', (req, res) => {
   }
 
   const isOnline = paymentMethod === 'online';
-  if (isOnline && String(utrNumber).trim().length < 6) {
-    return res.status(400).json({ error: 'Please enter a valid UPI UTR / Transaction Reference Number (min 6 digits).' });
-  }
 
   const normalizedItems = items.map((it) => ({
     id: it.id,

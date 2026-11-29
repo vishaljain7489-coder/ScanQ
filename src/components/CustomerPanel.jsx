@@ -260,14 +260,6 @@ export default function CustomerPanel({
 
   const handlePlaceOrder = async () => {
     if (cartItems.length === 0 || submitting) return;
-    if (paymentMethod === 'online' && utrNumber.trim().length < 6) {
-      setToast({
-        title: 'UTR Number Required',
-        message: 'Please scan the UPI QR and enter your 12-digit UTR number.',
-        tone: 'red'
-      });
-      return;
-    }
     setSubmitting(true);
     try {
       let customerLat = null;
@@ -1188,25 +1180,22 @@ export default function CustomerPanel({
                         />
                       </div>
                       <div className="text-xs">
-                        <p className="font-extrabold text-emerald-900">Scan &amp; Pay {hotel.currency}{grandTotal}</p>
-                        <p className="text-[11px] text-emerald-700">UPI ID: {hotel.upiId || 'scanq@upi'}</p>
-                        <p className="mt-0.5 text-[10px] text-emerald-700">
-                          Pay via GPay/PhonePe/Paytm and enter UTR below to place order.
+                        <p className="font-extrabold text-emerald-900">
+                          Pay {hotel.currency}
+                          {grandTotal} via UPI
                         </p>
+                        <p className="text-[11px] text-emerald-700">UPI ID: {hotel.upiId || 'scanq@upi'}</p>
+                        <a
+                          href={`upi://pay?pa=${hotel.upiId || 'scanq@upi'}&pn=${encodeURIComponent(hotel.name)}&am=${grandTotal}&cu=INR`}
+                          className="mt-2 inline-block rounded-full bg-emerald-600 px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-emerald-500"
+                        >
+                          📲 Open GPay / PhonePe / Paytm
+                        </a>
                       </div>
                     </div>
-                    <div className="mt-3">
-                      <label className="block text-[11px] font-extrabold text-emerald-900">
-                        Enter UPI UTR / Transaction Ref No. *
-                      </label>
-                      <input
-                        type="text"
-                        value={utrNumber}
-                        onChange={(e) => setUtrNumber(e.target.value)}
-                        placeholder="e.g. 433128901234 (min 6 digits)"
-                        className="mt-1 w-full rounded-xl border border-emerald-300 bg-white px-3 py-2 text-xs font-bold text-slate-900 focus:border-emerald-600 focus:outline-none"
-                      />
-                    </div>
+                    <p className="mt-2 text-[10px] font-medium text-emerald-800">
+                      1. Pay using the button or QR above → 2. Tap &ldquo;I Have Paid — Place Order&rdquo; below (No UTR needed!).
+                    </p>
                   </div>
                 )}
 
@@ -1236,13 +1225,13 @@ export default function CustomerPanel({
 
                 <button
                   onClick={handlePlaceOrder}
-                  disabled={submitting || (paymentMethod === 'online' && utrNumber.trim().length < 6)}
+                  disabled={submitting}
                   className="mt-4 w-full rounded-full bg-orange-500 py-3.5 text-sm font-extrabold text-white shadow-md hover:bg-orange-600 disabled:opacity-50"
                 >
                   {submitting
-                    ? 'Verifying & Placing...'
-                    : paymentMethod === 'online' && utrNumber.trim().length < 6
-                    ? 'Enter UTR Number to Proceed'
+                    ? 'Placing Order...'
+                    : paymentMethod === 'online'
+                    ? '✅ I Have Paid — Place Order →'
                     : 'Proceed to Order →'}
                 </button>
               </>
