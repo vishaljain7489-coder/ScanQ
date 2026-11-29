@@ -19,7 +19,7 @@ import {
   VolumeX
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
-import { playChime, speakHindiAlert, speakHindiText } from '../hooks/useScanQ';
+import { playChime, speakHindiAlert, speakHindiText, unlockVoiceAndSound } from '../hooks/useScanQ';
 import PinLock from './PinLock';
 
 export default function AdminPanel({
@@ -43,6 +43,7 @@ export default function AdminPanel({
   // Mobile-first bottom nav tabs: 'tables' | 'orders' | 'alerts' | 'menu' | 'qrcodes'
   const [tab, setTab] = useState('tables');
   const [soundOn, setSoundOn] = useState(true);
+  const [voiceUnlocked, setVoiceUnlocked] = useState(false);
   const [voiceGender, setVoiceGender] = useState(
     () => (typeof window !== 'undefined' && localStorage.getItem('scanq_voice_gender')) || 'female'
   );
@@ -265,6 +266,17 @@ export default function AdminPanel({
       </header>
 
       <main className="mx-auto max-w-5xl px-4 pt-4">
+        {!voiceUnlocked && soundOn && (
+          <button
+            onClick={() => {
+              unlockVoiceAndSound(voiceGender);
+              setVoiceUnlocked(true);
+            }}
+            className="no-print mb-3 flex w-full items-center justify-center gap-2 rounded-2xl border border-orange-400 bg-orange-500 py-2.5 text-xs font-extrabold text-white shadow-sm hover:bg-orange-600"
+          >
+            🔊 Tap Here Once to Activate Hindi Voice Alerts (हिंदी आवाज़ चालू करें)
+          </button>
+        )}
         {/* Compact Mobile-First KPI Strip */}
         <div className="no-print grid grid-cols-2 gap-2.5 sm:grid-cols-4">
           <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3">

@@ -34,34 +34,52 @@ export function notifyBrowser(title, body) {
   }
 }
 
+// Preload speech voices early
+if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+  window.speechSynthesis.getVoices();
+  window.speechSynthesis.onvoiceschanged = () => {
+    window.speechSynthesis.getVoices();
+  };
+}
+
 function pickHindiVoice(gender = 'female') {
   const voices = window.speechSynthesis.getVoices() || [];
-  const hiVoices = voices.filter((v) => v.lang?.toLowerCase().startsWith('hi') || v.name?.toLowerCase().includes('hindi'));
-  if (hiVoices.length === 0) return null;
+  const hiVoices = voices.filter(
+    (v) => v.lang?.toLowerCase().startsWith('hi') || v.name?.toLowerCase().includes('hindi')
+  );
+  const pool = hiVoices.length > 0 ? hiVoices : voices.filter((v) => v.lang?.toLowerCase().includes('in'));
+  if (pool.length === 0) return null;
 
   const femaleHints = ['swara', 'lekha', 'kalpana', 'female', 'woman', 'aditi', 'heera'];
   const maleHints = ['madhur', 'hemant', 'prabhat', 'male', 'man', 'ravi'];
   const hints = gender === 'male' ? maleHints : femaleHints;
 
-  const matched = hiVoices.find((v) => hints.some((h) => v.name.toLowerCase().includes(h)));
-  return matched || hiVoices[0];
+  const matched = pool.find((v) => hints.some((h) => v.name.toLowerCase().includes(h)));
+  return matched || pool[0];
 }
 
 export function speakHindiText(text, gender = 'female') {
   try {
     if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text) return;
     window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = 'hi-IN';
-    utter.rate = 0.92;
-    utter.volume = 1;
-    const voice = pickHindiVoice(gender);
-    if (voice) utter.voice = voice;
-    utter.pitch = gender === 'male' ? 0.85 : 1.08;
-    window.speechSynthesis.speak(utter);
+    setTimeout(() => {
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = 'hi-IN';
+      utter.rate = 0.92;
+      utter.volume = 1;
+      const voice = pickHindiVoice(gender);
+      if (voice) utter.voice = voice;
+      utter.pitch = gender === 'male' ? 0.85 : 1.08;
+      window.speechSynthesis.speak(utter);
+    }, 60);
   } catch {
     // ignore speech synthesis errors
   }
+}
+
+export function unlockVoiceAndSound(gender = 'female') {
+  playChime('success');
+  speakHindiText('स्कैन क्यू हिंदी वॉइस अलर्ट चालू हो गया है', gender);
 }
 
 export function speakHindiAlert(type, payload = {}, gender = 'female') {

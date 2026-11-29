@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ChefHat, Clock, Volume2, VolumeX, ArrowLeft, CheckCircle2, BellRing } from 'lucide-react';
-import { playChime, speakHindiAlert, speakHindiText } from '../hooks/useScanQ';
+import { playChime, speakHindiAlert, speakHindiText, unlockVoiceAndSound } from '../hooks/useScanQ';
 import PinLock from './PinLock';
 
 export default function KitchenPanel({
@@ -16,6 +16,7 @@ export default function KitchenPanel({
     () => typeof window !== 'undefined' && sessionStorage.getItem('scanq_kitchen') === '1'
   );
   const [soundOn, setSoundOn] = useState(true);
+  const [voiceUnlocked, setVoiceUnlocked] = useState(false);
   const [voiceGender, setVoiceGender] = useState(
     () => (typeof window !== 'undefined' && localStorage.getItem('scanq_voice_gender')) || 'female'
   );
@@ -161,6 +162,17 @@ export default function KitchenPanel({
       </header>
 
       <main className="mx-auto max-w-7xl p-4">
+        {!voiceUnlocked && soundOn && (
+          <button
+            onClick={() => {
+              unlockVoiceAndSound(voiceGender);
+              setVoiceUnlocked(true);
+            }}
+            className="mb-4 flex w-full items-center justify-center gap-2 rounded-2xl border border-orange-500 bg-orange-500/20 py-3 text-xs font-extrabold text-orange-300 hover:bg-orange-500/30"
+          >
+            🔊 Tap Here Once to Activate Hindi Voice Alerts (हिंदी आवाज़ चालू करें)
+          </button>
+        )}
         {pendingRequests.length > 0 && (
           <div className="mb-6 rounded-2xl border border-orange-500/40 bg-orange-500/10 p-4">
             <div className="mb-2 flex items-center gap-2 text-sm font-bold text-orange-300">
