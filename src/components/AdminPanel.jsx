@@ -51,34 +51,44 @@ export default function AdminPanel({
   const [geoStatusMsg, setGeoStatusMsg] = useState('');
   const [liveAdminDist, setLiveAdminDist] = useState(null);
   const [liveAdminAcc, setLiveAdminAcc] = useState(null);
+  const [autoMeasure, setAutoMeasure] = useState(false);
 
   React.useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
 
+  const activeGeo = (hotelForm || state?.hotel)?.geoFence;
+  const gfLat = activeGeo?.lat ?? null;
+  const gfLng = activeGeo?.lng ?? null;
+
   React.useEffect(() => {
-    const gf = (hotelForm || state?.hotel)?.geoFence;
-    if (tab !== 'menu' || !gf?.lat || !gf?.lng || !navigator.geolocation) {
+    if (tab !== 'menu' || gfLat == null || gfLng == null || !navigator.geolocation) {
       setLiveAdminDist(null);
       setLiveAdminAcc(null);
       return;
     }
-    const recent = [];
     const watchId = navigator.geolocation.watchPosition(
       (pos) => {
-        const d = calcDistanceMeters(gf.lat, gf.lng, pos.coords.latitude, pos.coords.longitude);
-        recent.push(d);
-        if (recent.length > 3) recent.shift();
-        const avg = Math.round(recent.reduce((s, v) => s + v, 0) / recent.length);
-        setLiveAdminDist(avg);
+        const d = Math.round(calcDistanceMeters(gfLat, gfLng, pos.coords.latitude, pos.coords.longitude));
+        setLiveAdminDist(d);
         setLiveAdminAcc(Math.round(pos.coords.accuracy || 0));
+        if (autoMeasure) {
+          const nextRadius = Math.max(5, d);
+          setHotelForm((prev) => {
+            const base = prev || state?.hotel || {};
+            return {
+              ...base,
+              geoFence: { ...(base.geoFence || {}), enabled: true, lat: gfLat, lng: gfLng, radiusMeters: nextRadius }
+            };
+          });
+        }
       },
       () => {},
       { enableHighAccuracy: true, maximumAge: 0 }
     );
     return () => navigator.geolocation.clearWatch(watchId);
-  }, [tab, hotelForm, state?.hotel]);
+  }, [tab, gfLat, gfLng, autoMeasure]);
   const [newItem, setNewItem] = useState({
     categoryId: 'cat-roti',
     name: '',
@@ -766,9 +776,9 @@ export default function AdminPanel({
                     <button
                       type="button"
                       onClick={async () => {
-                        setGeoStatusMsg('📡 Locking high-accuracy GPS (3 sec)...');
+                        setGeoStatusMsg('📡 Locking Center GPS...');
                         try {
-                          const fix = await captureAccurateGPS(3500);
+                          const fix = await captureAccurateGPS(2000);
                           const nextGeo = {
                             ...((hotelForm || hotel).geoFence || {}),
                             enabled: true,
@@ -778,7 +788,8 @@ export default function AdminPanel({
                           };
                           setHotelForm({ ...(hotelForm || hotel), geoFence: nextGeo });
                           await updateHotel({ geoFence: nextGeo });
-                          setGeoStatusMsg(`✅ Center Saved (±${fix.accuracy}m accuracy)! Walk to gate & tap Measure.`);
+                          setAutoMeasure(true);
+                          setGeoStatusMsg(`✅ Center Set (±${fix.accuracy}m)! Walk away — range auto-measures live!`);
                         } catch (err) {
                           setGeoStatusMsg(`❌ ${err.message}`);
                         }
@@ -791,26 +802,30 @@ export default function AdminPanel({
                     <button
                       type="button"
                       onClick={async () => {
-                        const gf = (hotelForm || hotel).geoFence;
-                        if (!gf?.lat || !gf?.lng) {
-                          setGeoStatusMsg('❌ First tap "1. Set Center GPS" inside the hotel!');
-                          return;
-                        }
-                        setGeoStatusMsg('📏 Measuring high-accuracy distance (3 sec)...');
-                        try {
-                          const fix = await captureAccurateGPS(3500);
-                          const measured = Math.max(5, Math.round(calcDistanceMeters(gf.lat, gf.lng, fix.lat, fix.lng)));
-                          const nextGeo = { ...gf, enabled: true, radiusMeters: measured };
+                        if (autoMeasure) {
+                          const currentGf = (hotelForm || hotel).geoFence || {};
+                          const finalRadius = Math.max(5, liveAdminDist || currentGf.radiusMeters || 30);
+                          const nextGeo = { ...currentGf, enabled: true, radiusMeters: finalRadius };
+                          setAutoMeasure(false);
                           setHotelForm({ ...(hotelForm || hotel), geoFence: nextGeo });
                           await updateHotel({ geoFence: nextGeo });
-                          setGeoStatusMsg(`✅ Measured & Saved: ${measured}m (±${fix.accuracy}m GPS accuracy)!`);
-                        } catch (err) {
-                          setGeoStatusMsg(`❌ ${err.message}`);
+                          setGeoStatusMsg(`✅ Auto-Measured & Saved: ${finalRadius}m!`);
+                        } else {
+                          if (!gfLat || !gfLng) {
+                            setGeoStatusMsg('❌ First tap "1. Set Center GPS"!');
+                            return;
+                          }
+                          setAutoMeasure(true);
+                          setGeoStatusMsg('🚶 Auto-Measure ON — walk to gate, distance updates live!');
                         }
                       }}
-                      className="rounded-lg bg-orange-500 px-2.5 py-2 text-[11px] font-bold text-white hover:bg-orange-600"
+                      className={`rounded-lg px-2.5 py-2 text-[11px] font-bold text-white ${
+                        autoMeasure ? 'animate-pulse bg-emerald-600' : 'bg-orange-500 hover:bg-orange-600'
+                      }`}
                     >
-                      2. Measure on Mobile
+                      {autoMeasure
+                        ? `✅ Save (${Math.max(5, liveAdminDist || 0)}m)`
+                        : '2. Auto-Measure Walk'}
                     </button>
                   </div>
 

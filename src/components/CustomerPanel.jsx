@@ -122,13 +122,8 @@ export default function CustomerPanel({
   const [submitting, setSubmitting] = useState(false);
   const [geoCheck, setGeoCheck] = useState({ status: 'ok', message: '', distance: null, zone: 'green', allowed: 30 });
 
-  const recentDistRef = React.useRef([]);
-
   const evaluatePosition = React.useCallback((pos, gf) => {
-    const rawDist = calcDistanceMeters(gf.lat, gf.lng, pos.coords.latitude, pos.coords.longitude);
-    recentDistRef.current.push(rawDist);
-    if (recentDistRef.current.length > 3) recentDistRef.current.shift();
-    const dist = Math.round(recentDistRef.current.reduce((s, v) => s + v, 0) / recentDistRef.current.length);
+    const dist = Math.round(calcDistanceMeters(gf.lat, gf.lng, pos.coords.latitude, pos.coords.longitude));
     const allowed = Number(gf.radiusMeters) || 30;
 
     if (dist > allowed) {
