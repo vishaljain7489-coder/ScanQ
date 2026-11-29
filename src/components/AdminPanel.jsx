@@ -43,7 +43,13 @@ export default function AdminPanel({
   // Mobile-first bottom nav tabs: 'tables' | 'orders' | 'alerts' | 'menu' | 'qrcodes'
   const [tab, setTab] = useState('tables');
   const [soundOn, setSoundOn] = useState(true);
+  const [now, setNow] = useState(() => Date.now());
   const [hotelForm, setHotelForm] = useState(null);
+
+  React.useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
   const [newItem, setNewItem] = useState({
     categoryId: 'cat-roti',
     name: '',
@@ -98,17 +104,28 @@ export default function AdminPanel({
       const tableNum = idx + 1;
       const tOrders = orders.filter((o) => o.tableNumber === tableNum);
       const pendingOrders = tOrders.filter((o) => o.paymentStatus !== 'paid');
+      const paidOrders = tOrders.filter((o) => o.paymentStatus === 'paid');
       const pendingTotal = pendingOrders.reduce((s, o) => s + o.total, 0);
-      const paidTotal = tOrders.filter((o) => o.paymentStatus === 'paid').reduce((s, o) => s + o.total, 0);
+      const latestPaidAt = paidOrders.reduce((max, o) => {
+        const ts = new Date(o.paidAt || o.createdAt).getTime();
+        return ts > max ? ts : max;
+      }, 0);
+      const recentlyPaid = pendingTotal === 0 && latestPaidAt > 0 && now - latestPaidAt < 5000;
+      const lastPaidAmount = recentlyPaid
+        ? paidOrders
+            .filter((o) => now - new Date(o.paidAt || o.createdAt).getTime() < 5000)
+            .reduce((s, o) => s + o.total, 0)
+        : 0;
       return {
         tableNum,
         orders: tOrders,
         pendingOrders,
         pendingTotal,
-        paidTotal
+        recentlyPaid,
+        lastPaidAmount
       };
     });
-  }, [hotel.totalTables, orders]);
+  }, [hotel.totalTables, orders, now]);
 
   const handleSaveHotel = async (e) => {
     e.preventDefault();
@@ -240,15 +257,15 @@ export default function AdminPanel({
             <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
               {tableSummaries.map((t) => {
                 const hasPending = t.pendingTotal > 0;
-                const hasPaidOnly = !hasPending && t.paidTotal > 0;
+                const isBlinkingGreen = t.recentlyPaid;
                 return (
                   <div
                     key={t.tableNum}
                     className={`flex flex-col justify-between rounded-2xl border p-3.5 shadow-2xs transition ${
                       hasPending
                         ? 'border-red-400 bg-red-50'
-                        : hasPaidOnly
-                        ? 'border-emerald-400 bg-emerald-50'
+                        : isBlinkingGreen
+                        ? 'animate-pulse border-emerald-500 bg-emerald-100 ring-2 ring-emerald-400/50'
                         : 'border-slate-200 bg-white'
                     }`}
                   >
@@ -259,7 +276,7 @@ export default function AdminPanel({
                           <span className="rounded-full bg-red-600 px-2 py-0.5 text-[10px] font-bold text-white">
                             RED
                           </span>
-                        ) : hasPaidOnly ? (
+                        ) : isBlinkingGreen ? (
                           <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white">
                             GREEN
                           </span>
@@ -270,24 +287,24 @@ export default function AdminPanel({
                         )}
                       </div>
 
-                      {t.orders.length > 0 ? (
+                      {hasPending ? (
                         <div className="mt-2 text-xs">
-                          <p className="text-[11px] text-slate-600">{t.orders.length} order(s)</p>
-                          {hasPending && (
-                            <p className="mt-0.5 font-extrabold text-red-700">
-                              Due: {hotel.currency}
-                              {t.pendingTotal}
-                            </p>
-                          )}
-                          {t.paidTotal > 0 && (
-                            <p className="font-bold text-emerald-700">
-                              Paid: {hotel.currency}
-                              {t.paidTotal}
-                            </p>
-                          )}
+                          <p className="text-[11px] text-slate-600">{t.pendingOrders.length} active order(s)</p>
+                          <p className="mt-0.5 font-extrabold text-red-700">
+                            Due: {hotel.currency}
+                            {t.pendingTotal}
+                          </p>
+                        </div>
+                      ) : isBlinkingGreen ? (
+                        <div className="mt-2 text-xs">
+                          <p className="font-extrabold text-emerald-700">
+                            Paid: {hotel.currency}
+                            {t.lastPaidAmount}
+                          </p>
+                          <p className="text-[10px] text-emerald-600">Resetting in 5s...</p>
                         </div>
                       ) : (
-                        <p className="mt-2 text-[11px] text-slate-400">Empty</p>
+                        <p className="mt-2 text-[11px] text-slate-400">Free / Ready</p>
                       )}
                     </div>
 
