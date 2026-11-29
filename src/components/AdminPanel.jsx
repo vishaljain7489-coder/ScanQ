@@ -722,49 +722,104 @@ export default function AdminPanel({
                       }
                     />
                   </div>
-                  <div className="mt-2 flex items-center gap-2">
+                  <div className="mt-2 grid grid-cols-2 gap-2">
                     <button
                       type="button"
                       onClick={() => {
-                        navigator.geolocation?.getCurrentPosition(async (pos) => {
-                          const nextGeo = {
-                            ...((hotelForm || hotel).geoFence || {}),
-                            enabled: true,
-                            lat: pos.coords.latitude,
-                            lng: pos.coords.longitude,
-                            radiusMeters: (hotelForm || hotel).geoFence?.radiusMeters || 30
-                          };
-                          setHotelForm({ ...(hotelForm || hotel), geoFence: nextGeo });
-                          await updateHotel({ geoFence: nextGeo });
-                        });
+                        navigator.geolocation?.getCurrentPosition(
+                          async (pos) => {
+                            const nextGeo = {
+                              ...((hotelForm || hotel).geoFence || {}),
+                              enabled: true,
+                              lat: pos.coords.latitude,
+                              lng: pos.coords.longitude,
+                              radiusMeters: (hotelForm || hotel).geoFence?.radiusMeters || 30
+                            };
+                            setHotelForm({ ...(hotelForm || hotel), geoFence: nextGeo });
+                            await updateHotel({ geoFence: nextGeo });
+                          },
+                          () => {},
+                          { enableHighAccuracy: true, timeout: 8000 }
+                        );
                       }}
-                      className="flex-1 rounded-lg bg-slate-900 px-2.5 py-1.5 text-[11px] font-bold text-white"
+                      className="rounded-lg bg-slate-900 px-2.5 py-2 text-[11px] font-bold text-white"
                     >
-                      📍 Set Shop GPS &amp; Save
+                      1. Set Center GPS
                     </button>
-                    <select
-                      value={(hotelForm || hotel).geoFence?.radiusMeters || 30}
-                      onChange={(e) =>
-                        setHotelForm({
-                          ...(hotelForm || hotel),
-                          geoFence: {
-                            ...((hotelForm || hotel).geoFence || {}),
-                            radiusMeters: Number(e.target.value)
-                          }
-                        })
-                      }
-                      className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-bold"
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const gf = (hotelForm || hotel).geoFence;
+                        if (!gf?.lat || !gf?.lng) {
+                          alert('First tap "1. Set Center GPS" inside the hotel, then walk to the gate and tap Measure!');
+                          return;
+                        }
+                        navigator.geolocation?.getCurrentPosition(
+                          async (pos) => {
+                            const R = 6371000;
+                            const toRad = (v) => (v * Math.PI) / 180;
+                            const dLat = toRad(pos.coords.latitude - Number(gf.lat));
+                            const dLon = toRad(pos.coords.longitude - Number(gf.lng));
+                            const a =
+                              Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                              Math.cos(toRad(Number(gf.lat))) *
+                                Math.cos(toRad(pos.coords.latitude)) *
+                                Math.sin(dLon / 2) *
+                                Math.sin(dLon / 2);
+                            const measured = Math.max(5, Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))));
+                            const nextGeo = { ...gf, enabled: true, radiusMeters: measured };
+                            setHotelForm({ ...(hotelForm || hotel), geoFence: nextGeo });
+                            await updateHotel({ geoFence: nextGeo });
+                          },
+                          () => {},
+                          { enableHighAccuracy: true, timeout: 8000 }
+                        );
+                      }}
+                      className="rounded-lg bg-orange-500 px-2.5 py-2 text-[11px] font-bold text-white hover:bg-orange-600"
                     >
-                      <option value={20}>20m</option>
-                      <option value={30}>30m</option>
-                      <option value={50}>50m</option>
-                      <option value={100}>100m</option>
-                    </select>
+                      2. Measure on Mobile
+                    </button>
                   </div>
+
+                  <div className="mt-2 flex items-center gap-2">
+                    <div className="flex-1">
+                      <label className="text-[10px] font-bold text-slate-500">Edit Range (Meters)</label>
+                      <input
+                        type="number"
+                        min="5"
+                        max="5000"
+                        value={(hotelForm || hotel).geoFence?.radiusMeters ?? 30}
+                        onChange={(e) =>
+                          setHotelForm({
+                            ...(hotelForm || hotel),
+                            geoFence: {
+                              ...((hotelForm || hotel).geoFence || {}),
+                              radiusMeters: Math.max(5, Number(e.target.value) || 5)
+                            }
+                          })
+                        }
+                        className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const nextGeo = (hotelForm || hotel).geoFence || { enabled: true, radiusMeters: 30 };
+                        await updateHotel({ geoFence: nextGeo });
+                        setHotelForm(null);
+                      }}
+                      className="mt-4 rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-extrabold text-white"
+                    >
+                      Save Range
+                    </button>
+                  </div>
+
                   {(hotelForm || hotel).geoFence?.lat && (
-                    <p className="mt-1 text-[10px] text-emerald-700">
-                      GPS Set: {Number((hotelForm || hotel).geoFence.lat).toFixed(4)},{' '}
-                      {Number((hotelForm || hotel).geoFence.lng).toFixed(4)}
+                    <p className="mt-1.5 text-[10px] font-semibold text-emerald-700">
+                      Active Center: {Number((hotelForm || hotel).geoFence.lat).toFixed(4)},{' '}
+                      {Number((hotelForm || hotel).geoFence.lng).toFixed(4)} • Range:{' '}
+                      {(hotelForm || hotel).geoFence.radiusMeters || 30}m
                     </p>
                   )}
                 </div>
