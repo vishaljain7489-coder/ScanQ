@@ -34,32 +34,52 @@ export function notifyBrowser(title, body) {
   }
 }
 
-export function speakHindiAlert(type, payload = {}) {
+function pickHindiVoice(gender = 'female') {
+  const voices = window.speechSynthesis.getVoices() || [];
+  const hiVoices = voices.filter((v) => v.lang?.toLowerCase().startsWith('hi') || v.name?.toLowerCase().includes('hindi'));
+  if (hiVoices.length === 0) return null;
+
+  const femaleHints = ['swara', 'lekha', 'kalpana', 'female', 'woman', 'aditi', 'heera'];
+  const maleHints = ['madhur', 'hemant', 'prabhat', 'male', 'man', 'ravi'];
+  const hints = gender === 'male' ? maleHints : femaleHints;
+
+  const matched = hiVoices.find((v) => hints.some((h) => v.name.toLowerCase().includes(h)));
+  return matched || hiVoices[0];
+}
+
+export function speakHindiText(text, gender = 'female') {
   try {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    const table = payload?.tableNumber || '';
-    let text = '';
-
-    if (type === 'service_request') {
-      const reqType = payload?.type;
-      if (reqType === 'water') text = `टेबल नंबर ${table} पर पानी की बोतल चाहिए`;
-      else if (reqType === 'call_waiter') text = `टेबल नंबर ${table} पर वेटर को बुलाया गया है`;
-      else if (reqType === 'clean_table') text = `टेबल नंबर ${table} की सफाई करनी है`;
-      else if (reqType === 'extra_plates') text = `टेबल नंबर ${table} पर एक्स्ट्रा प्लेट चाहिए`;
-      else text = `टेबल नंबर ${table} से नया मैसेज आया है, ${payload?.label || ''}`;
-    } else if (type === 'order_created') {
-      text = `टेबल नंबर ${table} पर नया ऑर्डर आया है`;
-    }
-
-    if (!text) return;
+    if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text) return;
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(text);
     utter.lang = 'hi-IN';
-    utter.rate = 0.95;
+    utter.rate = 0.92;
+    utter.volume = 1;
+    const voice = pickHindiVoice(gender);
+    if (voice) utter.voice = voice;
+    utter.pitch = gender === 'male' ? 0.85 : 1.08;
     window.speechSynthesis.speak(utter);
   } catch {
     // ignore speech synthesis errors
   }
+}
+
+export function speakHindiAlert(type, payload = {}, gender = 'female') {
+  const table = payload?.tableNumber || '';
+  let text = '';
+
+  if (type === 'service_request') {
+    const reqType = payload?.type;
+    if (reqType === 'water') text = `टेबल नंबर ${table} पर पानी की बोतल चाहिए।`;
+    else if (reqType === 'call_waiter') text = `टेबल नंबर ${table} पर वेटर को बुलाया गया है।`;
+    else if (reqType === 'clean_table') text = `टेबल नंबर ${table} की सफाई करनी है।`;
+    else if (reqType === 'extra_plates') text = `टेबल नंबर ${table} पर एक्स्ट्रा प्लेट चाहिए।`;
+    else text = `टेबल नंबर ${table} से नया मैसेज आया है, ${payload?.label || ''}`;
+  } else if (type === 'order_created') {
+    text = `टेबल नंबर ${table} पर नया ऑर्डर आया है।`;
+  }
+
+  speakHindiText(text, gender);
 }
 
 export function useScanQ(onEventCallback, slug = 'royal-spice') {

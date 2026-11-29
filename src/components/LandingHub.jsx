@@ -55,14 +55,19 @@ export default function LandingHub({ navigate }) {
       <header className="sticky top-0 z-30 bg-[#141414] text-white shadow-md">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3.5">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-orange-500 text-white">
-              <ChefHat className="h-5 w-5" />
+            <div className="relative h-10 w-10 overflow-hidden rounded-xl border border-orange-500/40 bg-[#141414]">
+              <img
+                src="/logos/scanq-official-logo.jpg"
+                alt="ScanQ"
+                className="absolute max-w-none"
+                style={{ width: '175px', left: '-128px', top: '-50px' }}
+              />
             </div>
             <div>
               <span className="text-lg font-extrabold tracking-tight">
                 Scan<span className="text-orange-400">Q</span>
               </span>
-              <p className="text-[10px] text-slate-400">Scan. Order. Enjoy. • v2.2.0 Cloud</p>
+              <p className="text-[10px] text-slate-400">Scan. Order. Enjoy. • v2.4.0 Cloud</p>
             </div>
           </div>
 

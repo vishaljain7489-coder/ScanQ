@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ChefHat, Clock, Volume2, VolumeX, ArrowLeft, CheckCircle2, BellRing } from 'lucide-react';
-import { playChime, speakHindiAlert } from '../hooks/useScanQ';
+import { playChime, speakHindiAlert, speakHindiText } from '../hooks/useScanQ';
 import PinLock from './PinLock';
 
 export default function KitchenPanel({
@@ -16,15 +16,25 @@ export default function KitchenPanel({
     () => typeof window !== 'undefined' && sessionStorage.getItem('scanq_kitchen') === '1'
   );
   const [soundOn, setSoundOn] = useState(true);
+  const [voiceGender, setVoiceGender] = useState(
+    () => (typeof window !== 'undefined' && localStorage.getItem('scanq_voice_gender')) || 'female'
+  );
   const [filter, setFilter] = useState('active');
 
   React.useEffect(() => {
     if (!lastEvent || !soundOn) return;
     if (lastEvent.type === 'order_created' || lastEvent.type === 'service_request') {
       playChime('alert');
-      speakHindiAlert(lastEvent.type, lastEvent.payload);
+      speakHindiAlert(lastEvent.type, lastEvent.payload, voiceGender);
     }
-  }, [lastEvent, soundOn]);
+  }, [lastEvent, soundOn, voiceGender]);
+
+  const toggleVoiceGender = () => {
+    const next = voiceGender === 'female' ? 'male' : 'female';
+    setVoiceGender(next);
+    localStorage.setItem('scanq_voice_gender', next);
+    speakHindiText(next === 'female' ? 'फीमेल हिंदी आवाज़ चालू है' : 'मेल हिंदी आवाज़ चालू है', next);
+  };
 
   if (state?.subscription && (state.subscription.status !== 'active' || state.isServiceActive === false)) {
     return (
@@ -107,6 +117,14 @@ export default function KitchenPanel({
                 Completed
               </button>
             </div>
+
+            <button
+              onClick={toggleVoiceGender}
+              className="rounded-full bg-white/10 px-3 py-2 text-xs font-bold text-orange-300 hover:bg-white/20"
+              title="Switch Hindi Voice (Female / Male)"
+            >
+              {voiceGender === 'female' ? '👩 Female Voice' : '👨 Male Voice'}
+            </button>
 
             <button
               onClick={() => setSoundOn((s) => !s)}

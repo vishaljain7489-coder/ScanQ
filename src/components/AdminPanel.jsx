@@ -19,7 +19,7 @@ import {
   VolumeX
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
-import { playChime, speakHindiAlert } from '../hooks/useScanQ';
+import { playChime, speakHindiAlert, speakHindiText } from '../hooks/useScanQ';
 import PinLock from './PinLock';
 
 export default function AdminPanel({
@@ -43,6 +43,9 @@ export default function AdminPanel({
   // Mobile-first bottom nav tabs: 'tables' | 'orders' | 'alerts' | 'menu' | 'qrcodes'
   const [tab, setTab] = useState('tables');
   const [soundOn, setSoundOn] = useState(true);
+  const [voiceGender, setVoiceGender] = useState(
+    () => (typeof window !== 'undefined' && localStorage.getItem('scanq_voice_gender')) || 'female'
+  );
   const [now, setNow] = useState(() => Date.now());
   const [hotelForm, setHotelForm] = useState(null);
 
@@ -66,9 +69,16 @@ export default function AdminPanel({
       lastEvent.type === 'feedback_added'
     ) {
       playChime('alert');
-      speakHindiAlert(lastEvent.type, lastEvent.payload);
+      speakHindiAlert(lastEvent.type, lastEvent.payload, voiceGender);
     }
-  }, [lastEvent, soundOn]);
+  }, [lastEvent, soundOn, voiceGender]);
+
+  const toggleVoiceGender = () => {
+    const next = voiceGender === 'female' ? 'male' : 'female';
+    setVoiceGender(next);
+    localStorage.setItem('scanq_voice_gender', next);
+    speakHindiText(next === 'female' ? 'फीमेल हिंदी आवाज़ चालू है' : 'मेल हिंदी आवाज़ चालू है', next);
+  };
 
   const hotel = state?.hotel || {
     name: 'Royal Spice Kitchen & Lounge',
@@ -233,8 +243,16 @@ export default function AdminPanel({
             </div>
           </div>
 
-          <button
-            onClick={() => setSoundOn((s) => !s)}
+          <div className="flex items-center gap-1.5">
+            <button
+              onClick={toggleVoiceGender}
+              className="rounded-full bg-white/10 px-2.5 py-1.5 text-[11px] font-bold text-orange-300 hover:bg-white/20"
+              title="Switch Female / Male Voice"
+            >
+              {voiceGender === 'female' ? '👩 Female' : '👨 Male'}
+            </button>
+            <button
+              onClick={() => setSoundOn((s) => !s)}
             className={`flex items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-bold ${
               soundOn ? 'bg-emerald-500/20 text-emerald-300' : 'bg-white/10 text-slate-400'
             }`}
@@ -242,6 +260,7 @@ export default function AdminPanel({
             {soundOn ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
             {soundOn ? 'Sound' : 'Muted'}
           </button>
+          </div>
         </div>
       </header>
 

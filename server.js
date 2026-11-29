@@ -416,8 +416,8 @@ app.delete('/api/menu/:id', (req, res) => {
 
 app.post('/api/orders', (req, res) => {
   const tenant = getTenant(req);
-  if (tenant.subscription?.status === 'suspended') {
-    return res.status(403).json({ error: 'Restaurant subscription is paused. Please contact ScanQ.' });
+  if (!isSubscriptionActive(tenant.subscription)) {
+    return res.status(403).json({ error: 'Restaurant subscription is paused or expired. Please contact ScanQ.' });
   }
   const { tableNumber, items, paymentMethod, customerNote = '' } = req.body;
   if (!tableNumber || !Array.isArray(items) || items.length === 0) {
@@ -431,11 +431,42 @@ app.post('/api/orders', (req, res) => {
     qty: Number(it.qty)
   }));
 
+  const isOnlinePaid = paymentMethod === 'online';
+
+  // Smart Same-Table Merge: If family/group at same table orders from multiple phones (unpaid active order)
+  if (!isOnlinePaid) {
+    const existing = tenant.orders.find(
+      (o) =>
+        o.tableNumber === Number(tableNumber) &&
+        o.paymentStatus === 'pending' &&
+        o.orderStatus !== 'delivered'
+    );
+    if (existing) {
+      for (const newIt of normalizedItems) {
+        const match = existing.items.find((x) => x.id === newIt.id || x.name === newIt.name);
+        if (match) match.qty += newIt.qty;
+        else existing.items.push(newIt);
+      }
+      existing.subtotal = existing.items.reduce((sum, it) => sum + it.price * it.qty, 0);
+      existing.gstPercent = tenant.hotel.gstPercent || 0;
+      existing.gstAmount = Math.round((existing.subtotal * existing.gstPercent) / 100);
+      existing.total = existing.subtotal + existing.gstAmount;
+      if (customerNote.trim()) {
+        existing.customerNote = existing.customerNote
+          ? `${existing.customerNote} | ${customerNote.trim()}`
+          : customerNote.trim();
+      }
+      existing.updatedAt = new Date().toISOString();
+      saveStore();
+      broadcast(tenant.slug, 'order_created', existing);
+      return res.status(200).json(existing);
+    }
+  }
+
   const subtotal = normalizedItems.reduce((sum, it) => sum + it.price * it.qty, 0);
   const gstAmount = Math.round((subtotal * (tenant.hotel.gstPercent || 0)) / 100);
   const total = subtotal + gstAmount;
 
-  const isOnlinePaid = paymentMethod === 'online';
   const order = {
     id: `SQ-${String(tenant.orders.length + 101)}`,
     tableNumber: Number(tableNumber),
