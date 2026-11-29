@@ -264,7 +264,6 @@ export default function CustomerPanel({
         type: selectedService,
         message: selectedService === 'other' && otherServiceText.trim() ? otherServiceText.trim() : undefined
       });
-      playChime('alert');
       setOtherServiceText('');
       setToast({
         title: 'Request Sent to Staff!',

@@ -161,6 +161,69 @@ app.get('/api/state', (req, res) => {
 });
 
 // Super Admin APIs (For Vishal's SaaS Business)
+app.post('/api/leads', (req, res) => {
+  const { hotelName, ownerName, ownerPhone, cityArea = '', totalTables = 10, planName = 'Monthly (₹999)' } = req.body;
+  if (!hotelName?.trim() || !ownerPhone?.trim()) {
+    return res.status(400).json({ error: 'Hotel name and phone are required' });
+  }
+  if (!Array.isArray(saasStore.leads)) saasStore.leads = [];
+  const lead = {
+    id: `LEAD-${Date.now()}`,
+    hotelName: hotelName.trim(),
+    ownerName: (ownerName || 'Owner').trim(),
+    ownerPhone: ownerPhone.trim(),
+    cityArea: cityArea.trim(),
+    totalTables: Math.max(1, Number(totalTables) || 10),
+    planName,
+    status: 'pending',
+    createdAt: new Date().toISOString()
+  };
+  saasStore.leads.unshift(lead);
+  saveStore();
+  res.status(201).json(lead);
+});
+
+app.get('/api/superadmin/leads', (req, res) => {
+  res.json(saasStore.leads || []);
+});
+
+app.post('/api/superadmin/leads/:id/approve', (req, res) => {
+  const leads = saasStore.leads || [];
+  const lead = leads.find((l) => l.id === req.params.id);
+  if (!lead) return res.status(404).json({ error: 'Lead not found' });
+
+  const baseSlug = lead.hotelName
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+  let slug = baseSlug || `shop-${Date.now()}`;
+  if (saasStore.restaurants[slug]) slug = `${slug}-${Math.floor(100 + Math.random() * 900)}`;
+
+  const restaurant = createDefaultRestaurant(slug, lead.hotelName, lead.ownerName);
+  restaurant.hotel.totalTables = lead.totalTables;
+  const planPrice = lead.planName.includes('4,999') ? 4999 : lead.planName.includes('8,999') ? 8999 : 999;
+  const months = lead.planName.includes('6') ? 6 : lead.planName.includes('12') || lead.planName.includes('Annual') ? 12 : 1;
+  const exp = new Date();
+  exp.setMonth(exp.getMonth() + months);
+
+  restaurant.subscription = {
+    ownerName: lead.ownerName,
+    ownerPhone: lead.ownerPhone,
+    planName: lead.planName,
+    planPrice,
+    setupFee: 2500,
+    status: 'active',
+    expiresAt: exp.toISOString().slice(0, 10)
+  };
+
+  saasStore.restaurants[slug] = restaurant;
+  lead.status = 'approved';
+  lead.slug = slug;
+  lead.hotelCode = restaurant.hotel.hotelCode;
+  saveStore();
+  res.json({ ok: true, restaurant, lead });
+});
+
 app.get('/api/superadmin/restaurants', (req, res) => {
   const list = Object.values(saasStore.restaurants).map((r) => ({
     slug: r.slug,

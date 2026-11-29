@@ -19,7 +19,7 @@ import {
   VolumeX
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
-import { playChime } from '../hooks/useScanQ';
+import { playChime, speakHindiAlert } from '../hooks/useScanQ';
 import PinLock from './PinLock';
 
 export default function AdminPanel({
@@ -60,6 +60,7 @@ export default function AdminPanel({
       lastEvent.type === 'feedback_added'
     ) {
       playChime('alert');
+      speakHindiAlert(lastEvent.type, lastEvent.payload);
     }
   }, [lastEvent, soundOn]);
 

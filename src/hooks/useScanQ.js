@@ -34,6 +34,34 @@ export function notifyBrowser(title, body) {
   }
 }
 
+export function speakHindiAlert(type, payload = {}) {
+  try {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const table = payload?.tableNumber || '';
+    let text = '';
+
+    if (type === 'service_request') {
+      const reqType = payload?.type;
+      if (reqType === 'water') text = `टेबल नंबर ${table} पर पानी की बोतल चाहिए`;
+      else if (reqType === 'call_waiter') text = `टेबल नंबर ${table} पर वेटर को बुलाया गया है`;
+      else if (reqType === 'clean_table') text = `टेबल नंबर ${table} की सफाई करनी है`;
+      else if (reqType === 'extra_plates') text = `टेबल नंबर ${table} पर एक्स्ट्रा प्लेट चाहिए`;
+      else text = `टेबल नंबर ${table} से नया मैसेज आया है, ${payload?.label || ''}`;
+    } else if (type === 'order_created') {
+      text = `टेबल नंबर ${table} पर नया ऑर्डर आया है`;
+    }
+
+    if (!text) return;
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = 'hi-IN';
+    utter.rate = 0.95;
+    window.speechSynthesis.speak(utter);
+  } catch {
+    // ignore speech synthesis errors
+  }
+}
+
 export function useScanQ(onEventCallback, slug = 'royal-spice') {
   const [state, setState] = useState(null);
   const [connected, setConnected] = useState(false);

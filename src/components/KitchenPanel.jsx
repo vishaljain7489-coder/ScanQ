@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ChefHat, Clock, Volume2, VolumeX, ArrowLeft, CheckCircle2, BellRing } from 'lucide-react';
-import { playChime } from '../hooks/useScanQ';
+import { playChime, speakHindiAlert } from '../hooks/useScanQ';
 import PinLock from './PinLock';
 
 export default function KitchenPanel({
@@ -22,6 +22,7 @@ export default function KitchenPanel({
     if (!lastEvent || !soundOn) return;
     if (lastEvent.type === 'order_created' || lastEvent.type === 'service_request') {
       playChime('alert');
+      speakHindiAlert(lastEvent.type, lastEvent.payload);
     }
   }, [lastEvent, soundOn]);
 

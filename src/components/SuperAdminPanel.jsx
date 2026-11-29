@@ -12,6 +12,7 @@ import {
 
 export default function SuperAdminPanel({ navigate }) {
   const [restaurants, setRestaurants] = useState([]);
+  const [leads, setLeads] = useState([]);
   const [loading, setLoading] = useState(true);
   const [form, setForm] = useState({
     name: '',
@@ -25,12 +26,20 @@ export default function SuperAdminPanel({ navigate }) {
 
   const loadList = async () => {
     try {
-      const res = await fetch('/api/superadmin/restaurants');
-      const data = await res.json();
-      setRestaurants(data);
+      const [resR, resL] = await Promise.all([
+        fetch('/api/superadmin/restaurants'),
+        fetch('/api/superadmin/leads')
+      ]);
+      setRestaurants(await resR.json());
+      setLeads(await resL.json());
     } finally {
       setLoading(false);
     }
+  };
+
+  const approveLead = async (id) => {
+    await fetch(`/api/superadmin/leads/${id}/approve`, { method: 'POST' });
+    loadList();
   };
 
   useEffect(() => {
@@ -202,6 +211,39 @@ export default function SuperAdminPanel({ navigate }) {
 
           {/* Client Restaurants List */}
           <div className="space-y-3 lg:col-span-2">
+            {leads.filter((l) => l.status === 'pending').length > 0 && (
+              <div className="rounded-2xl border border-orange-300 bg-orange-50 p-4">
+                <h2 className="text-xs font-extrabold uppercase tracking-wider text-orange-800">
+                  New Setup Requests ({leads.filter((l) => l.status === 'pending').length})
+                </h2>
+                <div className="mt-2 space-y-2">
+                  {leads
+                    .filter((l) => l.status === 'pending')
+                    .map((l) => (
+                      <div
+                        key={l.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white p-3 border border-orange-200"
+                      >
+                        <div>
+                          <p className="text-xs font-extrabold text-slate-900">
+                            {l.hotelName} ({l.totalTables} Tables)
+                          </p>
+                          <p className="text-[11px] text-slate-600">
+                            {l.ownerName} • {l.ownerPhone} • {l.cityArea} • {l.planName}
+                          </p>
+                        </div>
+                        <button
+                          onClick={() => approveLead(l.id)}
+                          className="rounded-full bg-emerald-600 px-3.5 py-1.5 text-xs font-extrabold text-white hover:bg-emerald-500"
+                        >
+                          Approve &amp; Activate
+                        </button>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            )}
+
             <h2 className="text-sm font-extrabold text-slate-900">Your ScanQ Clients ({restaurants.length})</h2>
             {loading ? (
               <p className="text-xs text-slate-500">Loading...</p>
