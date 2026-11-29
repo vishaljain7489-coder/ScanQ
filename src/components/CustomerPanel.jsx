@@ -120,9 +120,13 @@ export default function CustomerPanel({
 
   const [toast, setToast] = useState(null);
   const [submitting, setSubmitting] = useState(false);
-  const [geoCheck, setGeoCheck] = useState({ status: 'ok', message: '', distance: null, zone: 'green', allowed: 30 });
+  const [geoCheck, setGeoCheck] = useState({ status: 'ok', message: '', subMessage: '', distance: null, zone: 'green', allowed: 30 });
+  const coordsRef = React.useRef(null);
 
   const evaluatePosition = React.useCallback((pos, gf) => {
+    if (pos?.coords) {
+      coordsRef.current = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+    }
     const dist = Math.round(calcDistanceMeters(gf.lat, gf.lng, pos.coords.latitude, pos.coords.longitude));
     const allowed = Number(gf.radiusMeters) || 30;
 
@@ -136,38 +140,59 @@ export default function CustomerPanel({
       });
     } else {
       const zone = dist <= allowed * 0.5 ? 'green' : dist <= allowed * 0.8 ? 'yellow' : 'red';
-      setGeoCheck({ status: 'ok', message: '', distance: dist, allowed, zone });
+      setGeoCheck({ status: 'ok', message: '', subMessage: '', distance: dist, allowed, zone });
     }
   }, []);
 
   const checkGeoFence = React.useCallback(() => {
     const gf = state?.hotel?.geoFence;
     if (!gf?.enabled || gf.lat == null || gf.lng == null) {
-      setGeoCheck({ status: 'ok', message: '', distance: null, zone: 'green', allowed: 30 });
+      setGeoCheck({ status: 'ok', message: '', subMessage: '', distance: null, zone: 'green', allowed: 30 });
       return;
     }
-    if (!navigator.geolocation) {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
       setGeoCheck({ status: 'blocked', message: 'Sorry! GPS is not supported on this device.', distance: null, zone: 'out', allowed: Number(gf.radiusMeters) || 30 });
       return;
     }
     setGeoCheck((prev) =>
       prev.distance === null
-        ? { status: 'checking', message: 'Checking your distance from restaurant...', distance: null, zone: 'green', allowed: Number(gf.radiusMeters) || 30 }
+        ? {
+            status: 'checking',
+            message: 'Checking your distance from restaurant...',
+            subMessage: 'Please tap "Allow" if your browser prompts for Location permission 📍',
+            distance: null,
+            zone: 'green',
+            allowed: Number(gf.radiusMeters) || 30
+          }
         : prev
     );
-    navigator.geolocation.getCurrentPosition(
-      (pos) => evaluatePosition(pos, gf),
-      () => {
-        setGeoCheck({
-          status: 'blocked',
-          distance: null,
-          allowed: Number(gf.radiusMeters) || 30,
-          zone: 'out',
-          message: 'Sorry! Please allow Location/GPS permission to open this restaurant menu.'
-        });
-      },
-      { enableHighAccuracy: true, timeout: 8000 }
-    );
+
+    // Fast initial check using network/cached position (typically responds in 100-300ms)
+    try {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => evaluatePosition(pos, gf),
+        (err) => {
+          if (err.code === 1) {
+            setGeoCheck({
+              status: 'permission_denied',
+              distance: null,
+              allowed: Number(gf.radiusMeters) || 30,
+              zone: 'out',
+              message: 'Location permission was denied. Please allow location in your browser to order at this restaurant.'
+            });
+          } else {
+            setGeoCheck({
+              status: 'timeout',
+              distance: null,
+              allowed: Number(gf.radiusMeters) || 30,
+              zone: 'out',
+              message: 'GPS connection is slow indoors. Please tap Retry below.'
+            });
+          }
+        },
+        { enableHighAccuracy: false, maximumAge: 120000, timeout: 15000 }
+      );
+    } catch {}
   }, [state?.hotel?.geoFence, evaluatePosition]);
 
   React.useEffect(() => {
@@ -180,7 +205,7 @@ export default function CustomerPanel({
     const watchId = navigator.geolocation.watchPosition(
       (pos) => evaluatePosition(pos, gf),
       () => {},
-      { enableHighAccuracy: true, maximumAge: 0 }
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 25000 }
     );
     return () => navigator.geolocation.clearWatch(watchId);
   }, [state?.hotel?.geoFence, checkGeoFence, evaluatePosition]);
@@ -295,19 +320,27 @@ export default function CustomerPanel({
       let customerLng = null;
 
       if (hotel.geoFence?.enabled) {
-        if (!navigator.geolocation) {
+        if (coordsRef.current?.lat != null && coordsRef.current?.lng != null) {
+          customerLat = coordsRef.current.lat;
+          customerLng = coordsRef.current.lng;
+        } else if (typeof navigator !== 'undefined' && navigator.geolocation) {
+          try {
+            const pos = await new Promise((resolve, reject) =>
+              navigator.geolocation.getCurrentPosition(resolve, reject, {
+                enableHighAccuracy: false,
+                maximumAge: 120000,
+                timeout: 15000
+              })
+            );
+            coordsRef.current = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+            customerLat = pos.coords.latitude;
+            customerLng = pos.coords.longitude;
+          } catch {
+            throw new Error('Please allow Location/GPS access to order inside the restaurant.');
+          }
+        } else {
           throw new Error('GPS is not supported on this device.');
         }
-        const pos = await new Promise((resolve, reject) =>
-          navigator.geolocation.getCurrentPosition(resolve, reject, {
-            enableHighAccuracy: true,
-            timeout: 8000
-          })
-        ).catch(() => {
-          throw new Error('Please allow Location/GPS access to order inside the restaurant.');
-        });
-        customerLat = pos.coords.latitude;
-        customerLng = pos.coords.longitude;
       }
 
       const combinedNotes = [
@@ -441,6 +474,58 @@ export default function CustomerPanel({
         <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-orange-500/20 text-3xl animate-pulse">📍</div>
         <h1 className="mt-4 text-lg font-extrabold">{hotel.name}</h1>
         <p className="mt-2 text-xs text-slate-300">{geoCheck.message}</p>
+        {geoCheck.subMessage && (
+          <p className="mt-1 text-[11px] font-semibold text-orange-400">{geoCheck.subMessage}</p>
+        )}
+        <button
+          onClick={checkGeoFence}
+          className="mt-6 rounded-full bg-orange-500 px-6 py-2.5 text-xs font-extrabold text-white hover:bg-orange-600"
+        >
+          Allow / Check Location 📍
+        </button>
+      </div>
+    );
+  }
+
+  if (geoCheck.status === 'permission_denied') {
+    return (
+      <div className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center bg-[#141414] px-6 text-center text-white">
+        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-amber-500/20 text-3xl">🔒</div>
+        <h1 className="mt-4 text-xl font-extrabold text-amber-400">Location Permission Required</h1>
+        <p className="mt-1 text-sm font-bold text-white">{hotel.name}</p>
+        <div className="mt-4 rounded-xl border border-white/10 bg-white/5 p-4 text-left text-xs text-slate-300">
+          <p className="font-bold text-white">How to enable location in browser:</p>
+          <ol className="mt-2 list-decimal space-y-1 pl-4 text-[11px]">
+            <li>Tap the <strong>🔒 Lock</strong> or <strong>Tune / Settings</strong> icon in the address bar.</li>
+            <li>Tap <strong>Permissions</strong> or <strong>Location</strong>.</li>
+            <li>Select <strong>Allow</strong>, then tap the button below.</li>
+          </ol>
+        </div>
+        <button
+          onClick={checkGeoFence}
+          className="mt-6 rounded-full bg-orange-500 px-6 py-2.5 text-xs font-extrabold text-white hover:bg-orange-600"
+        >
+          I Allowed Location • Try Again
+        </button>
+      </div>
+    );
+  }
+
+  if (geoCheck.status === 'timeout') {
+    return (
+      <div className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center bg-[#141414] px-6 text-center text-white">
+        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-orange-500/20 text-3xl">📡</div>
+        <h1 className="mt-4 text-xl font-extrabold text-white">GPS Signal Weak Indoors</h1>
+        <p className="mt-1 text-sm font-bold text-slate-300">{hotel.name}</p>
+        <p className="mt-3 text-xs text-slate-400">
+          Mobile GPS took longer than expected to acquire satellites. Please ensure phone Location / GPS is turned ON in settings.
+        </p>
+        <button
+          onClick={checkGeoFence}
+          className="mt-6 rounded-full bg-orange-500 px-6 py-2.5 text-xs font-extrabold text-white hover:bg-orange-600"
+        >
+          Retry Location Check 🔄
+        </button>
       </div>
     );
   }
@@ -459,7 +544,7 @@ export default function CustomerPanel({
           onClick={checkGeoFence}
           className="mt-5 rounded-full bg-orange-500 px-6 py-2.5 text-xs font-extrabold text-white hover:bg-orange-600"
         >
-          Retry Location Check
+          Check Distance Again 🔄
         </button>
       </div>
     );

@@ -79,87 +79,113 @@ export function calcDistanceMeters(lat1, lon1, lat2, lon2) {
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-export function captureAccurateGPS(durationMs = 8000) {
+export function captureAccurateGPS(durationMs = 5000, onProgress = null) {
   return new Promise((resolve, reject) => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       return reject(new Error('GPS not supported on this device.'));
     }
-    const samples = [];
+
     let settled = false;
     let watchId = null;
+    let coarseFix = null;
+    let bestFix = null;
+    let timer = null;
+    const samples = [];
 
-    const finishWithSamples = () => {
-      if (settled) return;
-      settled = true;
-      if (watchId !== null) navigator.geolocation.clearWatch(watchId);
-      const sorted = [...samples].sort((a, b) => a.accuracy - b.accuracy).slice(0, 4);
-      let weightSum = 0;
-      let latSum = 0;
-      let lngSum = 0;
-      for (const s of sorted) {
-        const w = 1 / Math.max(1, s.accuracy);
-        weightSum += w;
-        latSum += s.lat * w;
-        lngSum += s.lng * w;
+    const cleanup = () => {
+      if (watchId !== null) {
+        navigator.geolocation.clearWatch(watchId);
+        watchId = null;
       }
-      resolve({
-        lat: latSum / weightSum,
-        lng: lngSum / weightSum,
-        accuracy: Math.round(sorted[0].accuracy)
-      });
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
     };
 
-    const fallbackCoarse = () => {
+    const succeed = (fix) => {
       if (settled) return;
-      if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+      settled = true;
+      cleanup();
+      resolve(fix);
+    };
+
+    const fail = (msg) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new Error(msg));
+    };
+
+    // 1. Immediate Fast Coarse / Network / Cached Position
+    try {
       navigator.geolocation.getCurrentPosition(
         (pos) => {
           if (settled) return;
-          settled = true;
-          resolve({
+          const fix = {
             lat: pos.coords.latitude,
             lng: pos.coords.longitude,
-            accuracy: Math.round(pos.coords.accuracy || 50)
-          });
+            accuracy: Math.round(pos.coords.accuracy || 35)
+          };
+          coarseFix = fix;
+          if (onProgress) onProgress(fix);
+          if (fix.accuracy <= 15) {
+            succeed(fix);
+          }
         },
         (err) => {
-          if (settled) return;
-          settled = true;
-          reject(new Error(err.message || 'Please allow Location permission in browser settings.'));
+          if (err.code === 1) {
+            fail('Location permission denied. Please allow Location in browser settings.');
+          }
         },
-        { enableHighAccuracy: false, maximumAge: 60000, timeout: 6000 }
+        { enableHighAccuracy: false, maximumAge: 120000, timeout: 15000 }
       );
-    };
+    } catch {
+      // ignore
+    }
 
-    const finish = () => {
-      if (samples.length > 0) finishWithSamples();
-      else fallbackCoarse();
-    };
+    // 2. High-Accuracy Satellite Watch
+    try {
+      watchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          if (settled) return;
+          const acc = Math.round(pos.coords.accuracy || 25);
+          const fix = {
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+            accuracy: acc
+          };
+          samples.push(fix);
+          if (!bestFix || fix.accuracy < bestFix.accuracy) {
+            bestFix = fix;
+            if (onProgress) onProgress(fix);
+          }
+          if (acc <= 18 || samples.length >= 4) {
+            succeed(bestFix || fix);
+          }
+        },
+        (err) => {
+          if (err.code === 1) {
+            fail('Location permission denied. Please allow Location in browser settings.');
+          }
+        },
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 }
+      );
+    } catch {
+      // ignore
+    }
 
-    const timer = setTimeout(finish, durationMs);
-    watchId = navigator.geolocation.watchPosition(
-      (pos) => {
-        samples.push({
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-          accuracy: pos.coords.accuracy || 50
-        });
-        if ((pos.coords.accuracy <= 15 && samples.length >= 2) || samples.length >= 4) {
-          clearTimeout(timer);
-          finishWithSamples();
-        }
-      },
-      () => {
-        if (samples.length > 0) {
-          clearTimeout(timer);
-          finishWithSamples();
-        } else {
-          clearTimeout(timer);
-          fallbackCoarse();
-        }
-      },
-      { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
-    );
+    // 3. Graceful Settle Timer (Always resolves if any location was captured)
+    timer = setTimeout(() => {
+      if (settled) return;
+      if (bestFix) {
+        succeed(bestFix);
+      } else if (coarseFix) {
+        succeed(coarseFix);
+      } else {
+        fail('Could not acquire GPS lock. Please ensure Device Location (GPS) is turned ON and tap Allow.');
+      }
+    }, Math.max(3000, durationMs));
   });
 }
 

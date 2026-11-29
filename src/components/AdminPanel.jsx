@@ -68,6 +68,18 @@ export default function AdminPanel({
       setLiveAdminAcc(null);
       return;
     }
+    try {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const d = Math.round(calcDistanceMeters(gfLat, gfLng, pos.coords.latitude, pos.coords.longitude));
+          setLiveAdminDist(d);
+          setLiveAdminAcc(Math.round(pos.coords.accuracy || 25));
+        },
+        () => {},
+        { enableHighAccuracy: false, maximumAge: 60000, timeout: 10000 }
+      );
+    } catch {}
+
     const watchId = navigator.geolocation.watchPosition(
       (pos) => {
         const d = Math.round(calcDistanceMeters(gfLat, gfLng, pos.coords.latitude, pos.coords.longitude));
@@ -85,7 +97,7 @@ export default function AdminPanel({
         }
       },
       () => {},
-      { enableHighAccuracy: true, maximumAge: 0 }
+      { enableHighAccuracy: true, maximumAge: 3000, timeout: 20000 }
     );
     return () => navigator.geolocation.clearWatch(watchId);
   }, [tab, gfLat, gfLng, autoMeasure]);
@@ -776,9 +788,11 @@ export default function AdminPanel({
                     <button
                       type="button"
                       onClick={async () => {
-                        setGeoStatusMsg('📡 Locking Center GPS...');
+                        setGeoStatusMsg('📡 Locking GPS... (Please tap Allow if prompted)');
                         try {
-                          const fix = await captureAccurateGPS(2000);
+                          const fix = await captureAccurateGPS(5000, (prog) => {
+                            setGeoStatusMsg(`📡 GPS Lock: ±${prog.accuracy}m (Refining...)`);
+                          });
                           const nextGeo = {
                             ...((hotelForm || hotel).geoFence || {}),
                             enabled: true,
@@ -789,7 +803,7 @@ export default function AdminPanel({
                           setHotelForm({ ...(hotelForm || hotel), geoFence: nextGeo });
                           await updateHotel({ geoFence: nextGeo });
                           setAutoMeasure(true);
-                          setGeoStatusMsg(`✅ Center Set (±${fix.accuracy}m)! Walk away — range auto-measures live!`);
+                          setGeoStatusMsg(`✅ Center Set (±${fix.accuracy}m)! Ab gate tak chalein — range auto-measure hoga!`);
                         } catch (err) {
                           setGeoStatusMsg(`❌ ${err.message}`);
                         }
