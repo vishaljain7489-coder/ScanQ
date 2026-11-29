@@ -126,6 +126,21 @@ export default function AdminPanel({
 
   const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3001';
 
+  if (state?.subscription && (state.subscription.status !== 'active' || state.isServiceActive === false)) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-[#141414] px-6 text-center text-white">
+        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-red-500/20 text-3xl">🔒</div>
+        <h1 className="mt-4 text-xl font-extrabold">{hotel.name} — Paused</h1>
+        <p className="mt-2 rounded-full bg-red-500/20 px-4 py-1 text-xs font-bold text-red-300">
+          Subscription Expired or Under Maintenance
+        </p>
+        <p className="mt-3 max-w-sm text-xs text-slate-400">
+          Your ScanQ Admin &amp; QR ordering is paused. Contact ScanQ Owner (Vishal Jain) to reactivate.
+        </p>
+      </div>
+    );
+  }
+
   if (!unlocked) {
     return (
       <PinLock

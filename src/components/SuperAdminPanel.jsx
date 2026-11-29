@@ -83,6 +83,15 @@ export default function SuperAdminPanel({ navigate }) {
     loadList();
   };
 
+  const renewPlan = async (r, days = 30) => {
+    await fetch(`/api/superadmin/restaurants/${r.slug}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ renewDays: days })
+    });
+    loadList();
+  };
+
   const totalSaaSRevenue = restaurants.reduce(
     (sum, r) => sum + (Number(r.subscription?.setupFee) || 0) + (Number(r.subscription?.planPrice) || 0),
     0
@@ -268,15 +277,25 @@ export default function SuperAdminPanel({ navigate }) {
                           <strong>{r.subscription?.planName}</strong> • Expires: {r.subscription?.expiresAt}
                         </p>
                       </div>
-                      <button
-                        onClick={() => toggleStatus(r)}
-                        className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold ${
-                          isActive ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'
-                        }`}
-                      >
-                        {isActive ? <CheckCircle2 className="h-3.5 w-3.5" /> : <PauseCircle className="h-3.5 w-3.5" />}
-                        {isActive ? 'Active' : 'Suspended'}
-                      </button>
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => toggleStatus(r)}
+                          className={`inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-extrabold ${
+                            isActive
+                              ? 'bg-red-100 text-red-700 hover:bg-red-200'
+                              : 'bg-emerald-600 text-white hover:bg-emerald-500'
+                          }`}
+                        >
+                          {isActive ? <PauseCircle className="h-3.5 w-3.5" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+                          {isActive ? '1-Click OFF (Pause)' : '1-Click ON (Activate)'}
+                        </button>
+                        <button
+                          onClick={() => renewPlan(r, 30)}
+                          className="rounded-full border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-100"
+                        >
+                          +30 Days
+                        </button>
+                      </div>
                     </div>
 
                     <div className="mt-3 flex flex-wrap gap-2 border-t border-slate-100 pt-3">

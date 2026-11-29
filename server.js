@@ -115,9 +115,23 @@ function saveStore() {
   fs.writeFileSync(BACKUP_FILE, payload, 'utf-8');
 }
 
+function isSubscriptionActive(sub) {
+  if (!sub || sub.status !== 'active') return false;
+  if (sub.expiresAt) {
+    const today = new Date().toISOString().slice(0, 10);
+    if (sub.expiresAt < today) return false;
+  }
+  return true;
+}
+
 function getTenant(req) {
   const slug = req.query.slug || req.body?.slug || saasStore.defaultSlug;
-  return saasStore.restaurants[slug] || saasStore.restaurants[saasStore.defaultSlug];
+  const tenant = saasStore.restaurants[slug] || saasStore.restaurants[saasStore.defaultSlug];
+  if (tenant?.subscription?.status === 'active' && !isSubscriptionActive(tenant.subscription)) {
+    tenant.subscription.status = 'expired';
+    saveStore();
+  }
+  return tenant;
 }
 
 // SSE clients mapped with slug
@@ -157,7 +171,7 @@ app.get('/api/events', (req, res) => {
 
 app.get('/api/state', (req, res) => {
   const tenant = getTenant(req);
-  res.json(tenant);
+  res.json({ ...tenant, isServiceActive: isSubscriptionActive(tenant.subscription) });
 });
 
 // Super Admin APIs (For Vishal's SaaS Business)
@@ -275,9 +289,19 @@ app.post('/api/superadmin/restaurants', (req, res) => {
 app.patch('/api/superadmin/restaurants/:slug', (req, res) => {
   const tenant = saasStore.restaurants[req.params.slug];
   if (!tenant) return res.status(404).json({ error: 'Restaurant not found' });
-  tenant.subscription = { ...tenant.subscription, ...req.body };
+  const { renewDays, ...rest } = req.body || {};
+  tenant.subscription = { ...tenant.subscription, ...rest };
+  if (renewDays) {
+    const d = new Date();
+    d.setDate(d.getDate() + Number(renewDays));
+    tenant.subscription.expiresAt = d.toISOString().slice(0, 10);
+    tenant.subscription.status = 'active';
+  }
   saveStore();
-  broadcast(tenant.slug, 'subscription_updated', tenant.subscription);
+  broadcast(tenant.slug, 'subscription_updated', {
+    ...tenant.subscription,
+    isServiceActive: isSubscriptionActive(tenant.subscription)
+  });
   res.json(tenant.subscription);
 });
 

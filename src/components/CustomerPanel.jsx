@@ -303,6 +303,21 @@ export default function CustomerPanel({
     }
   };
 
+  if (state?.subscription && (state.subscription.status !== 'active' || state.isServiceActive === false)) {
+    return (
+      <div className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center bg-[#141414] px-6 text-center text-white">
+        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-red-500/20 text-3xl">⏸️</div>
+        <h1 className="mt-4 text-xl font-extrabold text-white">{hotel.name}</h1>
+        <p className="mt-2 rounded-full bg-red-500/20 px-4 py-1 text-xs font-bold text-red-300">
+          QR Ordering Paused / Under Maintenance
+        </p>
+        <p className="mt-3 text-xs text-slate-400">
+          This restaurant&apos;s ScanQ service is currently paused. Please order directly at the counter.
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="mx-auto min-h-screen max-w-md bg-[#FFFBF7] pb-24 shadow-2xl">
       {/* Dark Charcoal Header (Matches ScanQ Mockup) */}
