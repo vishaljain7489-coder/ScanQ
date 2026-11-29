@@ -50,7 +50,7 @@ function createDefaultRestaurant(slug = 'royal-spice', name = 'Royal Spice Kitch
       hotelCode: slug === 'royal-spice' ? 'ROYAL101' : `${slug.slice(0, 4).toUpperCase()}${Math.floor(100 + Math.random() * 900)}`,
       adminPin: '1234',
       kitchenPin: '1234',
-      geoFence: { enabled: false, lat: null, lng: null, radiusMeters: 30 }
+      geoFence: { enabled: true, lat: null, lng: null, radiusMeters: 35 }
     },
     subscription: {
       ownerName,
