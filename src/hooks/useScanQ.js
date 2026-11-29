@@ -76,7 +76,11 @@ export function speakHindiAlert(type, payload = {}, gender = 'female') {
     else if (reqType === 'extra_plates') text = `टेबल नंबर ${table} पर एक्स्ट्रा प्लेट चाहिए।`;
     else text = `टेबल नंबर ${table} से नया मैसेज आया है, ${payload?.label || ''}`;
   } else if (type === 'order_created') {
-    text = `टेबल नंबर ${table} पर नया ऑर्डर आया है।`;
+    if (payload?.paymentMethod === 'online' && payload?.utrNumber) {
+      text = `टेबल नंबर ${table} पर नया ऑर्डर आया है। कृपया यू पी आई पेमेंट चेक करें।`;
+    } else {
+      text = `टेबल नंबर ${table} पर नया ऑर्डर आया है।`;
+    }
   }
 
   speakHindiText(text, gender);

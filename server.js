@@ -33,7 +33,8 @@ function createDefaultRestaurant(slug = 'royal-spice', name = 'Royal Spice Kitch
       upiId: 'scanq@upi',
       hotelCode: slug === 'royal-spice' ? 'ROYAL101' : `${slug.slice(0, 4).toUpperCase()}${Math.floor(100 + Math.random() * 900)}`,
       adminPin: '1234',
-      kitchenPin: '1234'
+      kitchenPin: '1234',
+      geoFence: { enabled: false, lat: null, lng: null, radiusMeters: 30 }
     },
     subscription: {
       ownerName,
@@ -402,7 +403,7 @@ app.post('/api/auth/verify', (req, res) => {
 
 app.put('/api/hotel', (req, res) => {
   const tenant = getTenant(req);
-  const { name, tagline, totalTables, gstPercent, upiId, adminPin, kitchenPin, ownerPassword } = req.body;
+  const { name, tagline, totalTables, gstPercent, upiId, adminPin, kitchenPin, ownerPassword, geoFence } = req.body;
   tenant.hotel = {
     ...tenant.hotel,
     ...(name !== undefined ? { name } : {}),
@@ -411,7 +412,8 @@ app.put('/api/hotel', (req, res) => {
     ...(gstPercent !== undefined ? { gstPercent: Math.max(0, Number(gstPercent) || 0) } : {}),
     ...(upiId !== undefined ? { upiId: upiId.trim() } : {}),
     ...(adminPin !== undefined && adminPin.trim() ? { adminPin: adminPin.trim() } : {}),
-    ...(kitchenPin !== undefined && kitchenPin.trim() ? { kitchenPin: kitchenPin.trim() } : {})
+    ...(kitchenPin !== undefined && kitchenPin.trim() ? { kitchenPin: kitchenPin.trim() } : {}),
+    ...(geoFence !== undefined ? { geoFence } : {})
   };
   if (ownerPassword !== undefined && ownerPassword.trim()) {
     tenant.subscription.ownerPassword = ownerPassword.trim();
@@ -478,14 +480,45 @@ app.delete('/api/menu/:id', (req, res) => {
   res.json({ ok: true });
 });
 
+function distanceMeters(lat1, lon1, lat2, lon2) {
+  const R = 6371000;
+  const toRad = (v) => (v * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
 app.post('/api/orders', (req, res) => {
   const tenant = getTenant(req);
   if (!isSubscriptionActive(tenant.subscription)) {
     return res.status(403).json({ error: 'Restaurant subscription is paused or expired. Please contact ScanQ.' });
   }
-  const { tableNumber, items, paymentMethod, customerNote = '' } = req.body;
+  const { tableNumber, items, paymentMethod, customerNote = '', utrNumber = '', customerLat, customerLng } = req.body;
   if (!tableNumber || !Array.isArray(items) || items.length === 0) {
     return res.status(400).json({ error: 'Table number and items are required' });
+  }
+
+  // Geo-Fencing check (20m-50m radius around restaurant)
+  const gf = tenant.hotel.geoFence;
+  if (gf?.enabled && gf.lat != null && gf.lng != null) {
+    if (customerLat == null || customerLng == null) {
+      return res.status(403).json({ error: 'Location permission required: please enable GPS inside the restaurant.' });
+    }
+    const dist = Math.round(distanceMeters(Number(gf.lat), Number(gf.lng), Number(customerLat), Number(customerLng)));
+    const allowed = Number(gf.radiusMeters) || 30;
+    if (dist > allowed) {
+      return res.status(403).json({
+        error: `You are ${dist}m away from the restaurant (allowed range: ${allowed}m). Orders only work inside the restaurant!`
+      });
+    }
+  }
+
+  const isOnline = paymentMethod === 'online';
+  if (isOnline && String(utrNumber).trim().length < 6) {
+    return res.status(400).json({ error: 'Please enter a valid UPI UTR / Transaction Reference Number (min 6 digits).' });
   }
 
   const normalizedItems = items.map((it) => ({
@@ -540,13 +573,14 @@ app.post('/api/orders', (req, res) => {
     gstAmount,
     total,
     paymentMethod,
-    paymentStatus: isOnlinePaid ? 'paid' : 'pending',
-    billGenerated: isOnlinePaid,
+    utrNumber: isOnline ? String(utrNumber).trim() : '',
+    paymentStatus: 'pending', // Always RED until Counter confirms UPI UTR or Cash!
+    billGenerated: false,
     orderStatus: 'placed',
     etaMinutes: null,
     customerNote: customerNote.trim(),
     createdAt: new Date().toISOString(),
-    paidAt: isOnlinePaid ? new Date().toISOString() : null
+    paidAt: null
   };
 
   tenant.orders.unshift(order);

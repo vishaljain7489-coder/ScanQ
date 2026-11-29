@@ -465,6 +465,11 @@ export default function AdminPanel({
                     <p className="mt-2 text-xs text-slate-600">
                       {order.items.map((i) => `${i.qty}× ${i.name}`).join(', ')}
                     </p>
+                    {order.utrNumber && (
+                      <p className="mt-1 inline-block rounded-lg bg-amber-100 px-2 py-0.5 text-[11px] font-extrabold text-amber-900">
+                        UPI UTR: {order.utrNumber}
+                      </p>
+                    )}
                     <p className="mt-1 text-[11px] text-slate-400">
                       Status: <strong className="uppercase text-slate-700">{order.orderStatus}</strong> •{' '}
                       {order.paymentMethod.replaceAll('_', ' ')}
@@ -649,6 +654,69 @@ export default function AdminPanel({
                     onChange={(e) => setHotelForm({ ...(hotelForm || hotel), ownerPassword: e.target.value })}
                     className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
                   />
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-extrabold text-slate-800">
+                      📍 Geo-Fence (Anti-Fake Order Lock)
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={Boolean((hotelForm || hotel).geoFence?.enabled)}
+                      onChange={(e) =>
+                        setHotelForm({
+                          ...(hotelForm || hotel),
+                          geoFence: { ...((hotelForm || hotel).geoFence || {}), enabled: e.target.checked }
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="mt-2 flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.geolocation?.getCurrentPosition((pos) => {
+                          setHotelForm({
+                            ...(hotelForm || hotel),
+                            geoFence: {
+                              ...((hotelForm || hotel).geoFence || {}),
+                              enabled: true,
+                              lat: pos.coords.latitude,
+                              lng: pos.coords.longitude,
+                              radiusMeters: (hotelForm || hotel).geoFence?.radiusMeters || 30
+                            }
+                          });
+                        });
+                      }}
+                      className="flex-1 rounded-lg bg-slate-900 px-2.5 py-1.5 text-[11px] font-bold text-white"
+                    >
+                      Set Shop GPS
+                    </button>
+                    <select
+                      value={(hotelForm || hotel).geoFence?.radiusMeters || 30}
+                      onChange={(e) =>
+                        setHotelForm({
+                          ...(hotelForm || hotel),
+                          geoFence: {
+                            ...((hotelForm || hotel).geoFence || {}),
+                            radiusMeters: Number(e.target.value)
+                          }
+                        })
+                      }
+                      className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-bold"
+                    >
+                      <option value={20}>20m</option>
+                      <option value={30}>30m</option>
+                      <option value={50}>50m</option>
+                      <option value={100}>100m</option>
+                    </select>
+                  </div>
+                  {(hotelForm || hotel).geoFence?.lat && (
+                    <p className="mt-1 text-[10px] text-emerald-700">
+                      GPS Set: {Number((hotelForm || hotel).geoFence.lat).toFixed(4)},{' '}
+                      {Number((hotelForm || hotel).geoFence.lng).toFixed(4)}
+                    </p>
+                  )}
                 </div>
                 {hotelForm && (
                   <button

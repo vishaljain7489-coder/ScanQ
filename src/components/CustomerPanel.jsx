@@ -85,6 +85,7 @@ export default function CustomerPanel({
 
   const [customerNote, setCustomerNote] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('online');
+  const [utrNumber, setUtrNumber] = useState('');
   const [cartOpen, setCartOpen] = useState(false);
 
   const [orderFilter, setOrderFilter] = useState('all'); // 'all' | 'active' | 'completed'
@@ -208,8 +209,35 @@ export default function CustomerPanel({
 
   const handlePlaceOrder = async () => {
     if (cartItems.length === 0 || submitting) return;
+    if (paymentMethod === 'online' && utrNumber.trim().length < 6) {
+      setToast({
+        title: 'UTR Number Required',
+        message: 'Please scan the UPI QR and enter your 12-digit UTR number.',
+        tone: 'red'
+      });
+      return;
+    }
     setSubmitting(true);
     try {
+      let customerLat = null;
+      let customerLng = null;
+
+      if (hotel.geoFence?.enabled) {
+        if (!navigator.geolocation) {
+          throw new Error('GPS is not supported on this device.');
+        }
+        const pos = await new Promise((resolve, reject) =>
+          navigator.geolocation.getCurrentPosition(resolve, reject, {
+            enableHighAccuracy: true,
+            timeout: 8000
+          })
+        ).catch(() => {
+          throw new Error('Please allow Location/GPS access to order inside the restaurant.');
+        });
+        customerLat = pos.coords.latitude;
+        customerLng = pos.coords.longitude;
+      }
+
       const combinedNotes = [
         customerNote.trim(),
         ...cartItems.filter((i) => i.note).map((i) => `${i.name}: ${i.note}`)
@@ -221,12 +249,16 @@ export default function CustomerPanel({
         tableNumber,
         items: cartItems.map((i) => ({ id: i.id, name: i.name, price: i.price, qty: i.qty })),
         paymentMethod,
-        customerNote: combinedNotes
+        utrNumber: paymentMethod === 'online' ? utrNumber.trim() : '',
+        customerNote: combinedNotes,
+        customerLat,
+        customerLng
       });
 
       setCart({});
       setItemNotes({});
       setCustomerNote('');
+      setUtrNumber('');
       setCartOpen(false);
       setJustPlacedOrder(order);
       setActiveTab('orders');
@@ -1066,21 +1098,34 @@ export default function CustomerPanel({
                   })}
                 </div>
 
-                {paymentMethod === 'online' && hotel.upiId && (
-                  <div className="mt-3 flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-3">
-                    <div className="rounded-xl bg-white p-1.5 shadow-2xs">
-                      <QRCodeSVG
-                        value={`upi://pay?pa=${hotel.upiId}&pn=${encodeURIComponent(hotel.name)}&am=${grandTotal}&cu=INR`}
-                        size={74}
-                      />
+                {paymentMethod === 'online' && (
+                  <div className="mt-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5">
+                    <div className="flex items-center gap-3">
+                      <div className="rounded-xl bg-white p-1.5 shadow-2xs">
+                        <QRCodeSVG
+                          value={`upi://pay?pa=${hotel.upiId || 'scanq@upi'}&pn=${encodeURIComponent(hotel.name)}&am=${grandTotal}&cu=INR`}
+                          size={82}
+                        />
+                      </div>
+                      <div className="text-xs">
+                        <p className="font-extrabold text-emerald-900">Scan &amp; Pay {hotel.currency}{grandTotal}</p>
+                        <p className="text-[11px] text-emerald-700">UPI ID: {hotel.upiId || 'scanq@upi'}</p>
+                        <p className="mt-0.5 text-[10px] text-emerald-700">
+                          Pay via GPay/PhonePe/Paytm and enter UTR below to place order.
+                        </p>
+                      </div>
                     </div>
-                    <div className="text-xs">
-                      <p className="font-extrabold text-emerald-900">Instant UPI Pay</p>
-                      <p className="text-[11px] text-emerald-700">UPI ID: {hotel.upiId}</p>
-                      <p className="mt-0.5 text-[10px] text-emerald-600">
-                        Scan &amp; pay {hotel.currency}
-                        {grandTotal}, then tap Proceed below.
-                      </p>
+                    <div className="mt-3">
+                      <label className="block text-[11px] font-extrabold text-emerald-900">
+                        Enter UPI UTR / Transaction Ref No. *
+                      </label>
+                      <input
+                        type="text"
+                        value={utrNumber}
+                        onChange={(e) => setUtrNumber(e.target.value)}
+                        placeholder="e.g. 433128901234 (min 6 digits)"
+                        className="mt-1 w-full rounded-xl border border-emerald-300 bg-white px-3 py-2 text-xs font-bold text-slate-900 focus:border-emerald-600 focus:outline-none"
+                      />
                     </div>
                   </div>
                 )}
@@ -1111,10 +1156,14 @@ export default function CustomerPanel({
 
                 <button
                   onClick={handlePlaceOrder}
-                  disabled={submitting}
+                  disabled={submitting || (paymentMethod === 'online' && utrNumber.trim().length < 6)}
                   className="mt-4 w-full rounded-full bg-orange-500 py-3.5 text-sm font-extrabold text-white shadow-md hover:bg-orange-600 disabled:opacity-50"
                 >
-                  {submitting ? 'Placing Order...' : 'Proceed to Order →'}
+                  {submitting
+                    ? 'Verifying & Placing...'
+                    : paymentMethod === 'online' && utrNumber.trim().length < 6
+                    ? 'Enter UTR Number to Proceed'
+                    : 'Proceed to Order →'}
                 </button>
               </>
             )}
