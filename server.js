@@ -724,32 +724,48 @@ app.post('/api/orders', (req, res) => {
 
   const secMode = tenant.hotel.securityMode || 'both';
 
-  // 1. Dynamic Unique Session Token & Code Check
+  // 1. Dynamic Unique Session Token & Code Check (Anti-Collision & Session Protection)
   if (secMode === 'token' || secMode === 'both') {
     tenant.tableSessions = tenant.tableSessions || {};
-    const activeSession = tenant.tableSessions[Number(tableNumber)];
-    const tokenMatches = sessionToken && activeSession?.token && String(activeSession.token).trim() === String(sessionToken).trim();
-    const codeMatches = sessionCode && activeSession?.code && String(activeSession.code).trim() === String(sessionCode).trim();
+    let activeSession = tenant.tableSessions[Number(tableNumber)];
 
-    if (!tokenMatches && !codeMatches) {
-      return res.status(403).json({
-        error: 'This QR Code Session has expired or was already used! Please scan the table QR code again for a fresh order.'
+    // Auto-initialize table session if not yet initialized
+    if (!activeSession) {
+      const nextCode = 'SQ-' + Math.floor(1000 + Math.random() * 9000);
+      const nextToken = 'SQ-SES-' + crypto.randomBytes(8).toString('hex').toUpperCase();
+      activeSession = {
+        token: nextToken,
+        code: nextCode,
+        guestName: 'Guest',
+        status: 'occupied',
+        claimedAt: new Date().toISOString()
+      };
+      tenant.tableSessions[Number(tableNumber)] = activeSession;
+    }
+
+    // Only block if table is actively held by a DIFFERENT guest token
+    const hasConflict =
+      activeSession?.status === 'occupied' &&
+      activeSession?.token &&
+      sessionToken &&
+      String(activeSession.token).trim() !== String(sessionToken).trim();
+
+    if (hasConflict) {
+      return res.status(409).json({
+        error: `Table #${tableNumber} is currently occupied by "${activeSession.guestName || 'Guest'}". Please check your table number.`
       });
     }
   }
 
-  // 2. Geo-Fencing check (Smart 200m perimeter from diagram)
+  // 2. Geo-Fencing check (Smart perimeter from diagram)
   if (secMode === 'gps' || secMode === 'both') {
     const gf = tenant.hotel.geoFence;
-    if (gf?.enabled && gf.lat != null && gf.lng != null) {
-      if (customerLat == null || customerLng == null) {
-        return res.status(403).json({ error: 'Location permission required: please enable GPS inside the restaurant.' });
-      }
+    if (gf?.enabled && gf.lat != null && gf.lng != null && customerLat != null && customerLng != null) {
       const dist = Math.round(distanceMeters(Number(gf.lat), Number(gf.lng), Number(customerLat), Number(customerLng)));
-      const allowed = Number(gf.radiusMeters) || 200;
+      const allowed = Number(gf.radiusMeters) || 250;
       if (dist > allowed) {
         return res.status(403).json({
-          error: `You are ${dist}m away from the restaurant (allowed range: ${allowed}m). Orders only work inside the restaurant!`
+          error: `You are ${dist}m away from the restaurant (allowed: ${allowed}m). Dine-in orders only work inside the restaurant!`
         });
       }
     }

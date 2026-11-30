@@ -39,16 +39,32 @@ export function playChime(type = 'order') {
   try {
     const ctx = getAudioCtx();
     if (!ctx) return;
+
+    if (type === 'alert') {
+      // Loud, bright 3-tone kitchen alert chime (E5, A5, C6)
+      const freqs = [659.25, 880, 1046.5];
+      freqs.forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        const t = ctx.currentTime + i * 0.16;
+        osc.frequency.setValueAtTime(freq, t);
+        gain.gain.setValueAtTime(0.45, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+        osc.start(t);
+        osc.stop(t + 0.36);
+      });
+      return;
+    }
+
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.connect(gain);
     gain.connect(ctx.destination);
 
-    if (type === 'alert') {
-      osc.frequency.setValueAtTime(880, ctx.currentTime);
-      osc.frequency.setValueAtTime(1046.5, ctx.currentTime + 0.14);
-      osc.frequency.setValueAtTime(880, ctx.currentTime + 0.28);
-    } else if (type === 'success') {
+    if (type === 'success') {
       osc.frequency.setValueAtTime(523.25, ctx.currentTime);
       osc.frequency.setValueAtTime(783.99, ctx.currentTime + 0.1);
     } else {
@@ -56,7 +72,7 @@ export function playChime(type = 'order') {
       osc.frequency.setValueAtTime(880, ctx.currentTime + 0.12);
     }
 
-    gain.gain.setValueAtTime(0.32, ctx.currentTime);
+    gain.gain.setValueAtTime(0.35, ctx.currentTime);
     gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.45);
     osc.start();
     osc.stop(ctx.currentTime + 0.46);
@@ -252,7 +268,19 @@ export function speakHindiAlert(type, payload = {}) {
       const hiVoice =
         voices.find((v) => v.lang === 'hi-IN' || v.lang.startsWith('hi')) ||
         voices.find((v) => v.lang.includes('IN'));
-      if (hiVoice) utter.voice = hiVoice;
+      if (hiVoice) {
+        utter.voice = hiVoice;
+      } else {
+        // Fallback for devices without Hindi voice pack (Speaks in clear English)
+        utter.lang = 'en-US';
+        if (payload?.isAddOn) {
+          utter.text = `Table ${table} added new items!`;
+        } else if (type === 'service_request') {
+          utter.text = `Service request on Table ${table}!`;
+        } else {
+          utter.text = `New order on Table ${table}!`;
+        }
+      }
     } catch {}
 
     setTimeout(() => {

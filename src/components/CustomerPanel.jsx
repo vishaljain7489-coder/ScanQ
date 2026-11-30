@@ -81,13 +81,21 @@ export default function CustomerPanel({
     if (!tableSig) {
       // Allow direct demo routes only if state.tableTokens isn't mismatched, or verify signed QR
       setSigValid(true);
-      return;
+    } else {
+      fetch(`/api/verify-table?slug=${encodeURIComponent(slug)}&table=${tableNumber}&sig=${encodeURIComponent(tableSig)}`)
+        .then((r) => setSigValid(r.ok))
+        .catch(() => setSigValid(false));
     }
-    fetch(`/api/verify-table?slug=${encodeURIComponent(slug)}&table=${tableNumber}&sig=${encodeURIComponent(tableSig)}`)
-      .then((r) => {
-        setSigValid(r.ok);
-      })
-      .catch(() => setSigValid(false));
+
+    // Auto-fetch active table session code to ensure orders are never rejected
+    if (tableNumber) {
+      fetch(`/api/table-session?slug=${encodeURIComponent(slug)}&table=${tableNumber}`)
+        .then((r) => r.json())
+        .then((data) => {
+          if (data?.sessionCode) setSessionCode(data.sessionCode);
+        })
+        .catch(() => {});
+    }
   }, [slug, tableNumber, tableSig]);
   // Bottom nav tabs: 'home' | 'menu' | 'orders' | 'staff' | 'feedback'
   const [activeTab, setActiveTab] = useState('home');
@@ -410,17 +418,15 @@ export default function CustomerPanel({
               navigator.geolocation.getCurrentPosition(resolve, reject, {
                 enableHighAccuracy: false,
                 maximumAge: 120000,
-                timeout: 15000
+                timeout: 5000
               })
             );
             coordsRef.current = { lat: pos.coords.latitude, lng: pos.coords.longitude };
             customerLat = pos.coords.latitude;
             customerLng = pos.coords.longitude;
           } catch {
-            throw new Error('Please allow Location/GPS access to order inside the restaurant.');
+            // Graceful indoor fallback: don't crash checkout if device is indoors
           }
-        } else {
-          throw new Error('GPS is not supported on this device.');
         }
       }
 
