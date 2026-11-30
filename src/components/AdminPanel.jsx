@@ -48,7 +48,27 @@ export default function AdminPanel({
   );
   // Mobile-first bottom nav tabs: 'tables' | 'orders' | 'alerts' | 'menu' | 'qrcodes'
   const [tab, setTab] = useState('tables');
-  const [soundOn, setSoundOn] = useState(true);
+  const [soundOn, setSoundOn] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const saved = localStorage.getItem('scanq_admin_sound');
+      return saved === null ? true : saved === '1';
+    }
+    return true;
+  });
+
+  const toggleSound = () => {
+    setSoundOn((prev) => {
+      const next = !prev;
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('scanq_admin_sound', next ? '1' : '0');
+      }
+      if (next) {
+        playChime('alert');
+        speakHindiAlert('order_created', { tableNumber: 1 });
+      }
+      return next;
+    });
+  };
   const [now, setNow] = useState(() => Date.now());
   const [hotelForm, setHotelForm] = useState(null);
   const [geoStatusMsg, setGeoStatusMsg] = useState('');
@@ -299,26 +319,32 @@ export default function AdminPanel({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2">
             <button
-              onClick={() => {
-                playChime('alert');
-                speakHindiAlert('order_created', { tableNumber: 1 });
-              }}
-              className="rounded-full bg-orange-500/20 px-2.5 py-1.5 text-[11px] font-bold text-orange-300 hover:bg-orange-500/30"
-              title="Test Sound & Hindi Voice"
+              onClick={toggleSound}
+              className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-black transition-all shadow-sm active:scale-95 ${
+                soundOn
+                  ? 'bg-emerald-500 text-slate-950 ring-2 ring-emerald-400/50 hover:bg-emerald-400'
+                  : 'bg-red-500/20 text-red-300 border border-red-500/40 hover:bg-red-500/30'
+              }`}
+              title={soundOn ? 'Click to Mute' : 'Click to Turn On Sound'}
             >
-              🔊 Test
+              {soundOn ? (
+                <>
+                  <span className="relative flex h-2 w-2">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-slate-950 opacity-75"></span>
+                    <span className="relative inline-flex rounded-full h-2 w-2 bg-slate-950"></span>
+                  </span>
+                  <Volume2 className="h-3.5 w-3.5" />
+                  <span>Sound: ON</span>
+                </>
+              ) : (
+                <>
+                  <VolumeX className="h-3.5 w-3.5 text-red-400" />
+                  <span>Sound: OFF</span>
+                </>
+              )}
             </button>
-            <button
-              onClick={() => setSoundOn((s) => !s)}
-            className={`flex items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-bold ${
-              soundOn ? 'bg-emerald-500/20 text-emerald-300' : 'bg-white/10 text-slate-400'
-            }`}
-          >
-            {soundOn ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
-            {soundOn ? 'Sound' : 'Muted'}
-          </button>
           </div>
         </div>
       </header>

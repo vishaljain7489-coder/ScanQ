@@ -16,7 +16,27 @@ export default function KitchenPanel({
   const [unlocked, setUnlocked] = useState(
     () => typeof window !== 'undefined' && sessionStorage.getItem('scanq_kitchen') === '1'
   );
-  const [soundOn, setSoundOn] = useState(true);
+  const [soundOn, setSoundOn] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const saved = localStorage.getItem('scanq_sound');
+      return saved === null ? true : saved === '1';
+    }
+    return true;
+  });
+
+  const toggleSound = () => {
+    setSoundOn((prev) => {
+      const next = !prev;
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('scanq_sound', next ? '1' : '0');
+      }
+      if (next) {
+        playChime('alert');
+        speakHindiAlert('order_created', { tableNumber: 1 });
+      }
+      return next;
+    });
+  };
   const [filter, setFilter] = useState('active');
   const [exitModalOpen, setExitModalOpen] = useState(false);
   const [exitPin, setExitPin] = useState('');
@@ -149,25 +169,31 @@ export default function KitchenPanel({
               </button>
             </div>
 
+            {/* High-Visibility Sound ON / OFF Switch */}
             <button
-              onClick={() => {
-                playChime('alert');
-                speakHindiAlert('order_created', { tableNumber: 1 });
-              }}
-              className="rounded-full bg-orange-500/20 px-3 py-2 text-xs font-bold text-orange-300 hover:bg-orange-500/30"
-              title="Test Sound & Hindi Voice"
-            >
-              🔊 Test
-            </button>
-
-            <button
-              onClick={() => setSoundOn((s) => !s)}
-              className={`flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-bold ${
-                soundOn ? 'bg-emerald-500/20 text-emerald-300' : 'bg-white/10 text-slate-400'
+              onClick={toggleSound}
+              className={`flex items-center gap-2 rounded-full px-4 py-2 text-xs font-black transition-all shadow-sm active:scale-95 ${
+                soundOn
+                  ? 'bg-emerald-500 text-slate-950 ring-2 ring-emerald-400/50 hover:bg-emerald-400'
+                  : 'bg-red-500/20 text-red-300 border border-red-500/40 hover:bg-red-500/30'
               }`}
+              title={soundOn ? 'Click to Mute Sound' : 'Click to Turn On Sound'}
             >
-              {soundOn ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
-              {soundOn ? 'Sound ON' : 'Muted'}
+              {soundOn ? (
+                <>
+                  <span className="relative flex h-2.5 w-2.5">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-slate-950 opacity-75"></span>
+                    <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-slate-950"></span>
+                  </span>
+                  <Volume2 className="h-4 w-4" />
+                  <span>Sound: ON</span>
+                </>
+              ) : (
+                <>
+                  <VolumeX className="h-4 w-4 text-red-400" />
+                  <span>Sound: OFF</span>
+                </>
+              )}
             </button>
           </div>
         </div>
