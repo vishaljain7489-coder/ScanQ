@@ -22,27 +22,18 @@ export function attachAudioUnlock() {
       if (ctx && ctx.state === 'suspended') {
         ctx.resume().catch(() => {});
       }
-      if ('speechSynthesis' in window) {
-        window.speechSynthesis.getVoices();
-        const warm = new SpeechSynthesisUtterance('');
-        warm.volume = 0;
-        window.speechSynthesis.speak(warm);
-      }
     } catch {}
     window.removeEventListener('pointerdown', unlock);
     window.removeEventListener('touchstart', unlock);
     window.removeEventListener('click', unlock);
-    window.removeEventListener('keydown', unlock);
   };
-  window.addEventListener('pointerdown', unlock, { passive: true });
-  window.addEventListener('touchstart', unlock, { passive: true });
-  window.addEventListener('click', unlock, { passive: true });
-  window.addEventListener('keydown', unlock, { passive: true });
+  window.addEventListener('pointerdown', unlock, { passive: true, once: true });
+  window.addEventListener('touchstart', unlock, { passive: true, once: true });
+  window.addEventListener('click', unlock, { passive: true, once: true });
   return () => {
     window.removeEventListener('pointerdown', unlock);
     window.removeEventListener('touchstart', unlock);
     window.removeEventListener('click', unlock);
-    window.removeEventListener('keydown', unlock);
   };
 }
 
@@ -311,9 +302,10 @@ export function speakHindiAlert(type, payload = {}) {
 export function useScanQ(onEventCallback, slug = 'royal-spice') {
   const [state, setState] = useState(null);
   const [connected, setConnected] = useState(false);
-  const [lastSyncedAt, setLastSyncedAt] = useState(null);
   const callbackRef = useRef(onEventCallback);
   callbackRef.current = onEventCallback;
+  const isConnectedRef = useRef(false);
+  const lastHashRef = useRef('');
 
   useEffect(() => {
     let es = null;
@@ -322,21 +314,16 @@ export function useScanQ(onEventCallback, slug = 'royal-spice') {
     let isUnmounted = false;
     const qs = `?slug=${encodeURIComponent(slug)}`;
 
-    const syncState = (freshState) => {
+    const syncState = (freshState, force = false) => {
       if (!freshState || isUnmounted) return;
-      setLastSyncedAt(Date.now());
-      setState((prev) => {
-        // Detect newly arrived orders for voice/sound if SSE was delayed or offline
-        if (prev?.orders && freshState?.orders) {
-          const oldIds = new Set(prev.orders.map((o) => o.id));
-          for (const newO of freshState.orders) {
-            if (!oldIds.has(newO.id) && callbackRef.current) {
-              callbackRef.current({ type: 'order_created', payload: newO, isPolled: true });
-            }
-          }
-        }
-        return freshState;
-      });
+      const orderCount = freshState.orders?.length || 0;
+      const lastO = freshState.orders?.[0];
+      const hash = `${orderCount}-${lastO?.id || ''}-${lastO?.orderStatus || ''}-${lastO?.updatedAt || lastO?.createdAt || ''}-${freshState.serviceRequests?.length || 0}`;
+
+      if (hash !== lastHashRef.current || force) {
+        lastHashRef.current = hash;
+        setState(freshState);
+      }
     };
 
     const fetchState = async () => {
@@ -345,12 +332,9 @@ export function useScanQ(onEventCallback, slug = 'royal-spice') {
         if (res.ok) {
           const data = await res.json();
           syncState(data);
-          if (!connected && !isUnmounted) setConnected(true);
           return data;
         }
-      } catch {
-        // ignore transient network glitch
-      }
+      } catch {}
       return null;
     };
 
@@ -364,49 +348,51 @@ export function useScanQ(onEventCallback, slug = 'royal-spice') {
       try {
         es = new EventSource(`/api/events${qs}`);
         es.onopen = () => {
-          if (!isUnmounted) setConnected(true);
+          if (!isUnmounted) {
+            isConnectedRef.current = true;
+            setConnected(true);
+          }
         };
         es.onmessage = (ev) => {
           if (isUnmounted) return;
           try {
             const parsed = JSON.parse(ev.data);
             if (parsed.state) {
-              syncState(parsed.state);
+              syncState(parsed.state, true);
             }
             if (parsed.type && parsed.type !== 'init' && callbackRef.current) {
               callbackRef.current(parsed);
             }
-          } catch {
-            // ignore malformed event
-          }
+          } catch {}
         };
         es.onerror = () => {
           if (isUnmounted) return;
+          isConnectedRef.current = false;
           setConnected(false);
           try { es.close(); } catch {}
           es = null;
-          // Auto-reconnect with 2.5s backoff
           if (!reconnectTimer) {
             reconnectTimer = setTimeout(() => {
               reconnectTimer = null;
               connectSSE();
-            }, 2500);
+            }, 3000);
           }
         };
       } catch {
+        isConnectedRef.current = false;
         setConnected(false);
       }
     };
 
-    // 1. Initial State Fetch
     fetchState();
-    // 2. Realtime SSE Connection
     connectSSE();
 
-    // 3. Rock-Solid Background Poller (Runs every 3.5s to guarantee 0% freeze)
+    // Gentle fallback check only if disconnected (every 8s, 0% CPU overhead)
     pollTimer = setInterval(() => {
-      fetchState();
-    }, 3500);
+      if (!isConnectedRef.current) {
+        fetchState();
+      }
+    }, 8000);
 
     return () => {
       isUnmounted = true;

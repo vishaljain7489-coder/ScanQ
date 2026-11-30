@@ -69,7 +69,7 @@ export default function AdminPanel({
       return next;
     });
   };
-  const [now, setNow] = useState(() => Date.now());
+  const [recentlyPaidTables, setRecentlyPaidTables] = useState({});
   const [hotelForm, setHotelForm] = useState(null);
   const [geoStatusMsg, setGeoStatusMsg] = useState('');
   const [liveAdminDist, setLiveAdminDist] = useState(null);
@@ -80,10 +80,7 @@ export default function AdminPanel({
   const [manualLat, setManualLat] = useState('');
   const [manualLng, setManualLng] = useState('');
 
-  React.useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
+
 
   const activeGeo = (hotelForm || state?.hotel)?.geoFence;
   const gfLat = activeGeo?.lat ?? null;
@@ -223,11 +220,9 @@ export default function AdminPanel({
         const ts = new Date(o.paidAt || o.createdAt).getTime();
         return ts > max ? ts : max;
       }, 0);
-      const recentlyPaid = pendingTotal === 0 && latestPaidAt > 0 && now - latestPaidAt < 5000;
+      const recentlyPaid = Boolean(recentlyPaidTables[tableNum]);
       const lastPaidAmount = recentlyPaid
-        ? paidOrders
-            .filter((o) => now - new Date(o.paidAt || o.createdAt).getTime() < 5000)
-            .reduce((s, o) => s + o.total, 0)
+        ? paidOrders.reduce((s, o) => s + o.total, 0)
         : 0;
       return {
         tableNum,
@@ -238,7 +233,7 @@ export default function AdminPanel({
         lastPaidAmount
       };
     });
-  }, [hotel.totalTables, orders, now]);
+  }, [hotel.totalTables, orders, recentlyPaidTables]);
 
   const handleSaveHotel = async (e) => {
     e.preventDefault();
@@ -501,7 +496,13 @@ export default function AdminPanel({
                     <div className="pt-3 border-t border-slate-100 flex flex-col gap-2">
                       {hasPending && (
                         <button
-                          onClick={() => confirmTablePayments(t.tableNum)}
+                          onClick={async () => {
+                            setRecentlyPaidTables((prev) => ({ ...prev, [t.tableNum]: true }));
+                            setTimeout(() => {
+                              setRecentlyPaidTables((prev) => ({ ...prev, [t.tableNum]: false }));
+                            }, 5000);
+                            await confirmTablePayments(t.tableNum);
+                          }}
                           className="w-full rounded-xl bg-emerald-600 py-2.5 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-500 transition active:scale-98"
                         >
                           1-Click Paid &amp; Bill
