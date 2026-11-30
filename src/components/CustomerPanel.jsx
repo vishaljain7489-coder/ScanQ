@@ -25,7 +25,7 @@ import {
   MessageSquarePlus,
   ChefHat
 } from 'lucide-react';
-import { playChime, notifyBrowser, calcDistanceMeters } from '../hooks/useScanQ';
+import { playChime, notifyBrowser, calcDistanceMeters, speakHindiAlert, attachAudioUnlock } from '../hooks/useScanQ';
 import { QRCodeSVG } from 'qrcode.react';
 
 const ORDER_STEPS = [
@@ -76,6 +76,8 @@ export default function CustomerPanel({
   lastEvent
 }) {
   const [sigValid, setSigValid] = useState(true);
+
+  React.useEffect(() => attachAudioUnlock(), []);
 
   React.useEffect(() => {
     if (!tableSig) {
@@ -475,6 +477,7 @@ export default function CustomerPanel({
       setJustPlacedOrder(order);
       setActiveTab('orders');
       playChime('success');
+      speakHindiAlert('customer_order_placed', { tableNumber });
 
       if (order.billGenerated) {
         setToast({

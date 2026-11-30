@@ -17,20 +17,31 @@ function getAudioCtx() {
 export function attachAudioUnlock() {
   if (typeof window === 'undefined') return () => {};
   const unlock = () => {
-    getAudioCtx();
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.getVoices();
-      const warm = new SpeechSynthesisUtterance('');
-      warm.volume = 0;
-      window.speechSynthesis.speak(warm);
-    }
+    try {
+      const ctx = getAudioCtx();
+      if (ctx && ctx.state === 'suspended') {
+        ctx.resume().catch(() => {});
+      }
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.getVoices();
+        const warm = new SpeechSynthesisUtterance('');
+        warm.volume = 0;
+        window.speechSynthesis.speak(warm);
+      }
+    } catch {}
     window.removeEventListener('pointerdown', unlock);
+    window.removeEventListener('touchstart', unlock);
+    window.removeEventListener('click', unlock);
     window.removeEventListener('keydown', unlock);
   };
   window.addEventListener('pointerdown', unlock, { passive: true });
+  window.addEventListener('touchstart', unlock, { passive: true });
+  window.addEventListener('click', unlock, { passive: true });
   window.addEventListener('keydown', unlock, { passive: true });
   return () => {
     window.removeEventListener('pointerdown', unlock);
+    window.removeEventListener('touchstart', unlock);
+    window.removeEventListener('click', unlock);
     window.removeEventListener('keydown', unlock);
   };
 }
@@ -225,7 +236,9 @@ export function speakHindiAlert(type, payload = {}) {
     const table = payload?.tableNumber || '';
     let text = '';
 
-    if (type === 'service_request') {
+    if (type === 'customer_order_placed') {
+      text = `आपका ऑर्डर प्राप्त हो गया है, धन्यवाद!`;
+    } else if (type === 'service_request') {
       const reqType = payload?.type;
       if (reqType === 'water') text = `टेबल नंबर ${table} पर पानी की बोतल चाहिए`;
       else if (reqType === 'call_waiter') text = `टेबल नंबर ${table} पर वेटर को बुलाया गया है`;
@@ -273,8 +286,12 @@ export function speakHindiAlert(type, payload = {}) {
       } else {
         // Fallback for devices without Hindi voice pack (Speaks in clear English)
         utter.lang = 'en-US';
-        if (payload?.isAddOn) {
+        if (type === 'customer_order_placed') {
+          utter.text = `Your order has been placed successfully, thank you!`;
+        } else if (payload?.isAddOn) {
           utter.text = `Table ${table} added new items!`;
+        } else if (payload?.paymentMethod === 'online') {
+          utter.text = `New online UPI order on Table ${table}! Please verify payment.`;
         } else if (type === 'service_request') {
           utter.text = `Service request on Table ${table}!`;
         } else {
@@ -283,11 +300,9 @@ export function speakHindiAlert(type, payload = {}) {
       }
     } catch {}
 
-    setTimeout(() => {
-      try {
-        window.speechSynthesis.speak(utter);
-      } catch {}
-    }, 60);
+    try {
+      window.speechSynthesis.speak(utter);
+    } catch {}
   } catch {
     // ignore speech synthesis errors
   }
