@@ -120,15 +120,25 @@ export default function CustomerPanel({
 
   const [toast, setToast] = useState(null);
   const [submitting, setSubmitting] = useState(false);
-  const [geoCheck, setGeoCheck] = useState({ status: 'ok', message: '', subMessage: '', distance: null, zone: 'green', allowed: 30 });
+  const [geoCheck, setGeoCheck] = useState({ status: 'ok', message: '', subMessage: '', distance: null, zone: 'green', allowed: 200 });
+  const [sessionCode, setSessionCode] = useState('');
   const coordsRef = React.useRef(null);
+
+  React.useEffect(() => {
+    fetch(`/api/table-session?slug=${encodeURIComponent(slug)}&table=${tableNumber}`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (data.sessionCode) setSessionCode(data.sessionCode);
+      })
+      .catch(() => {});
+  }, [slug, tableNumber]);
 
   const evaluatePosition = React.useCallback((pos, gf) => {
     if (pos?.coords) {
       coordsRef.current = { lat: pos.coords.latitude, lng: pos.coords.longitude };
     }
     const dist = Math.round(calcDistanceMeters(gf.lat, gf.lng, pos.coords.latitude, pos.coords.longitude));
-    const allowed = Number(gf.radiusMeters) || 30;
+    const allowed = Number(gf.radiusMeters) || 200;
 
     if (dist > allowed) {
       setGeoCheck({
@@ -145,13 +155,16 @@ export default function CustomerPanel({
   }, []);
 
   const checkGeoFence = React.useCallback(() => {
+    const secMode = state?.hotel?.securityMode || 'both';
     const gf = state?.hotel?.geoFence;
-    if (!gf?.enabled || gf.lat == null || gf.lng == null) {
-      setGeoCheck({ status: 'ok', message: '', subMessage: '', distance: null, zone: 'green', allowed: 30 });
+
+    // If Mode is 'token' (Dynamic Unique Code Only), bypass GPS check completely!
+    if (secMode === 'token' || !gf?.enabled || gf.lat == null || gf.lng == null) {
+      setGeoCheck({ status: 'ok', message: '', subMessage: '', distance: null, zone: 'green', allowed: Number(gf?.radiusMeters) || 200 });
       return;
     }
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      setGeoCheck({ status: 'blocked', message: 'Sorry! GPS is not supported on this device.', distance: null, zone: 'out', allowed: Number(gf.radiusMeters) || 30 });
+      setGeoCheck({ status: 'blocked', message: 'Sorry! GPS is not supported on this device.', distance: null, zone: 'out', allowed: Number(gf.radiusMeters) || 200 });
       return;
     }
     setGeoCheck((prev) =>
@@ -318,8 +331,10 @@ export default function CustomerPanel({
     try {
       let customerLat = null;
       let customerLng = null;
+      const secMode = hotel.securityMode || 'both';
 
-      if (hotel.geoFence?.enabled) {
+      // Check GPS only if mode requires GPS
+      if ((secMode === 'gps' || secMode === 'both') && hotel.geoFence?.enabled && hotel.geoFence?.lat != null) {
         if (coordsRef.current?.lat != null && coordsRef.current?.lng != null) {
           customerLat = coordsRef.current.lat;
           customerLng = coordsRef.current.lng;
@@ -358,8 +373,13 @@ export default function CustomerPanel({
         utrNumber: paymentMethod === 'online' ? utrNumber.trim() : '',
         customerNote: combinedNotes,
         customerLat,
-        customerLng
+        customerLng,
+        sessionCode: sessionCode || undefined
       });
+
+      if (order?.nextSessionCode) {
+        setSessionCode(order.nextSessionCode);
+      }
 
       setCart({});
       setItemNotes({});
@@ -1369,6 +1389,26 @@ export default function CustomerPanel({
                       {grandTotal}
                     </span>
                   </div>
+                </div>
+
+                {/* Single-Use Dynamic QR Security Code Box (Auto-Filled) */}
+                <div className="mt-3 rounded-2xl border border-orange-200 bg-orange-50/70 p-3 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="flex items-center gap-1.5 font-extrabold text-slate-800">
+                      🛡️ Single-Use Table Security Code:
+                    </span>
+                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-extrabold text-emerald-800">
+                      Auto-Verified ✅
+                    </span>
+                  </div>
+                  <div className="mt-2 flex items-center gap-2">
+                    <div className="w-full rounded-xl border border-orange-300 bg-white py-2 px-3 text-center font-mono text-base font-extrabold tracking-widest text-orange-600 shadow-2xs">
+                      {sessionCode || 'SQ-VERIFY'}
+                    </div>
+                  </div>
+                  <p className="mt-1.5 text-[10px] text-slate-500 text-center">
+                    🔒 Ye unique code is order ke submit hote hi expire ho jayega. Screenshot se koi bhi fake order nahi kar sakta!
+                  </p>
                 </div>
 
                 <button

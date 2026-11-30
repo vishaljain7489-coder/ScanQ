@@ -799,7 +799,7 @@ export default function AdminPanel({
                   {/* Shield Status Banner */}
                   {(hotelForm || hotel).geoFence?.lat ? (
                     <div className="mt-2.5 rounded-lg border border-emerald-200 bg-emerald-50 p-2 text-[11px] font-extrabold text-emerald-800">
-                      🟢 SHIELD ACTIVE: Orders beyond {(hotelForm || hotel).geoFence?.radiusMeters || 35}m are 100% BLOCKED.
+                      🟢 SHIELD ACTIVE: Orders beyond {(hotelForm || hotel).geoFence?.radiusMeters || 200}m are 100% BLOCKED.
                       <div className="mt-0.5 text-[10px] font-medium text-emerald-700">
                         Center: {Number((hotelForm || hotel).geoFence.lat).toFixed(5)}, {Number((hotelForm || hotel).geoFence.lng).toFixed(5)}
                       </div>
@@ -809,6 +809,69 @@ export default function AdminPanel({
                       ⚠️ Hotel Center GPS is not set yet! Tap button below so outside fake orders get permanently blocked.
                     </div>
                   )}
+
+                  {/* Anti-Fake Security Mode Selector (GPS vs Dynamic Code vs Both) */}
+                  <div className="mt-3 rounded-xl border border-slate-200 bg-white p-2.5">
+                    <div className="flex items-center justify-between">
+                      <label className="text-[11px] font-extrabold text-slate-800">
+                        🔒 Security Mode (सुरक्षा मोड चुनें):
+                      </label>
+                      <span className="rounded-full bg-orange-100 px-2 py-0.5 text-[10px] font-extrabold text-orange-900">
+                        Active: {((hotelForm || hotel).securityMode || 'both').toUpperCase()}
+                      </span>
+                    </div>
+
+                    <div className="mt-2 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      {[
+                        {
+                          id: 'both',
+                          title: 'Dual Protection',
+                          subtitle: 'GPS Perimeter + Unique Dynamic Code',
+                          badge: 'Recommended 🟢',
+                          color: 'border-emerald-500 bg-emerald-50 text-emerald-950 font-bold'
+                        },
+                        {
+                          id: 'token',
+                          title: 'Dynamic Code Only',
+                          subtitle: 'Single-use QR Passcode (No GPS needed)',
+                          badge: 'Indoor Safe 🔵',
+                          color: 'border-blue-500 bg-blue-50 text-blue-950 font-bold'
+                        },
+                        {
+                          id: 'gps',
+                          title: 'GPS Geofence Only',
+                          subtitle: '200m Map Perimeter Check',
+                          badge: 'GPS 🟠',
+                          color: 'border-amber-500 bg-amber-50 text-amber-950 font-bold'
+                        }
+                      ].map((m) => {
+                        const active = ((hotelForm || hotel).securityMode || 'both') === m.id;
+                        return (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={async () => {
+                              const nextHotel = { ...(hotelForm || hotel), securityMode: m.id };
+                              setHotelForm(nextHotel);
+                              await updateHotel({ securityMode: m.id });
+                              setGeoStatusMsg(`✅ Security Mode set to: ${m.title}!`);
+                            }}
+                            className={`rounded-xl border-2 p-2 text-left transition active:scale-98 ${
+                              active ? `${m.color} ring-2 ring-orange-500/40 shadow-xs` : 'border-slate-200 bg-slate-50/70 hover:bg-slate-100'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between">
+                              <span className="text-[11px] font-extrabold">{m.title}</span>
+                              <span className="rounded-full bg-white/90 px-1.5 py-0.5 text-[8px] font-black shadow-2xs">
+                                {m.badge}
+                              </span>
+                            </div>
+                            <p className="mt-1 text-[9px] text-slate-600 line-clamp-2">{m.subtitle}</p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
 
                   {/* Primary Visual Map Button */}
                   <button

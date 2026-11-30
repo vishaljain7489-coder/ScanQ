@@ -50,7 +50,8 @@ function createDefaultRestaurant(slug = 'royal-spice', name = 'Royal Spice Kitch
       hotelCode: slug === 'royal-spice' ? 'ROYAL101' : `${slug.slice(0, 4).toUpperCase()}${Math.floor(100 + Math.random() * 900)}`,
       adminPin: '1234',
       kitchenPin: '1234',
-      geoFence: { enabled: true, lat: null, lng: null, radiusMeters: 35 }
+      securityMode: 'both', // 'both' | 'gps' | 'token'
+      geoFence: { enabled: true, lat: null, lng: null, radiusMeters: 200 }
     },
     subscription: {
       ownerName,
@@ -211,6 +212,53 @@ app.get('/api/verify-table', (req, res) => {
     return res.status(403).json({ ok: false, error: 'Tampered or invalid Table QR URL!' });
   }
   res.json({ ok: true, table, slug: tenant.slug });
+});
+
+function rotateTableSession(tenant, tableNumber) {
+  tenant.tableSessions = tenant.tableSessions || {};
+  tenant.usedSessionCodes = tenant.usedSessionCodes || [];
+  const current = tenant.tableSessions[tableNumber];
+  if (current && current.code) {
+    tenant.usedSessionCodes.push({
+      code: current.code,
+      table: tableNumber,
+      retiredAt: new Date().toISOString()
+    });
+  }
+  const nextCode = 'SQ-' + Math.floor(1000 + Math.random() * 9000);
+  tenant.tableSessions[tableNumber] = {
+    code: nextCode,
+    issuedAt: Date.now(),
+    status: 'active'
+  };
+  saveStore();
+  return nextCode;
+}
+
+app.get('/api/table-session', (req, res) => {
+  const tenant = getTenant(req);
+  const table = Number(req.query.table);
+  if (!table) return res.status(400).json({ error: 'Table number required' });
+
+  tenant.tableSessions = tenant.tableSessions || {};
+  let current = tenant.tableSessions[table];
+  if (!current || !current.code) {
+    const code = 'SQ-' + Math.floor(1000 + Math.random() * 9000);
+    current = {
+      code,
+      issuedAt: Date.now(),
+      status: 'active'
+    };
+    tenant.tableSessions[table] = current;
+    saveStore();
+  }
+
+  res.json({
+    ok: true,
+    table,
+    sessionCode: current.code,
+    securityMode: tenant.hotel.securityMode || 'both'
+  });
 });
 
 // Super Admin APIs (For Vishal's SaaS Business)
@@ -439,7 +487,7 @@ app.post('/api/auth/verify', (req, res) => {
 
 app.put('/api/hotel', (req, res) => {
   const tenant = getTenant(req);
-  const { name, tagline, totalTables, gstPercent, upiId, adminPin, kitchenPin, ownerPassword, geoFence } = req.body;
+  const { name, tagline, totalTables, gstPercent, upiId, adminPin, kitchenPin, ownerPassword, geoFence, securityMode } = req.body;
   tenant.hotel = {
     ...tenant.hotel,
     ...(name !== undefined ? { name } : {}),
@@ -449,7 +497,8 @@ app.put('/api/hotel', (req, res) => {
     ...(upiId !== undefined ? { upiId: upiId.trim() } : {}),
     ...(adminPin !== undefined && adminPin.trim() ? { adminPin: adminPin.trim() } : {}),
     ...(kitchenPin !== undefined && kitchenPin.trim() ? { kitchenPin: kitchenPin.trim() } : {}),
-    ...(geoFence !== undefined ? { geoFence } : {})
+    ...(geoFence !== undefined ? { geoFence } : {}),
+    ...(securityMode !== undefined ? { securityMode } : {})
   };
   if (ownerPassword !== undefined && ownerPassword.trim()) {
     tenant.subscription.ownerPassword = ownerPassword.trim();
@@ -532,7 +581,7 @@ app.post('/api/orders', (req, res) => {
   if (!isSubscriptionActive(tenant.subscription)) {
     return res.status(403).json({ error: 'Restaurant subscription is paused or expired. Please contact ScanQ.' });
   }
-  const { tableNumber, tableSig, items, paymentMethod, customerNote = '', utrNumber = '', customerLat, customerLng } = req.body;
+  const { tableNumber, tableSig, items, paymentMethod, customerNote = '', utrNumber = '', customerLat, customerLng, sessionCode } = req.body;
   if (!tableNumber || !Array.isArray(items) || items.length === 0) {
     return res.status(400).json({ error: 'Table number and items are required' });
   }
@@ -540,18 +589,36 @@ app.post('/api/orders', (req, res) => {
     return res.status(403).json({ error: 'Invalid or tampered Table QR! Please scan the official QR on your table.' });
   }
 
-  // Geo-Fencing check (20m-50m radius around restaurant)
-  const gf = tenant.hotel.geoFence;
-  if (gf?.enabled && gf.lat != null && gf.lng != null) {
-    if (customerLat == null || customerLng == null) {
-      return res.status(403).json({ error: 'Location permission required: please enable GPS inside the restaurant.' });
+  const secMode = tenant.hotel.securityMode || 'both';
+
+  // 1. Dynamic Unique Session Code Check
+  if (secMode === 'token' || secMode === 'both') {
+    tenant.tableSessions = tenant.tableSessions || {};
+    const activeSession = tenant.tableSessions[Number(tableNumber)];
+    if (!sessionCode) {
+      return res.status(403).json({ error: 'Security Session Code missing! Please refresh/scan the table QR code.' });
     }
-    const dist = Math.round(distanceMeters(Number(gf.lat), Number(gf.lng), Number(customerLat), Number(customerLng)));
-    const allowed = Number(gf.radiusMeters) || 30;
-    if (dist > allowed) {
+    if (!activeSession || String(activeSession.code).trim() !== String(sessionCode).trim()) {
       return res.status(403).json({
-        error: `You are ${dist}m away from the restaurant (allowed range: ${allowed}m). Orders only work inside the restaurant!`
+        error: 'This QR Code Session has expired or was already used! Please scan the table QR code again for a fresh order.'
       });
+    }
+  }
+
+  // 2. Geo-Fencing check (Smart 200m perimeter from diagram)
+  if (secMode === 'gps' || secMode === 'both') {
+    const gf = tenant.hotel.geoFence;
+    if (gf?.enabled && gf.lat != null && gf.lng != null) {
+      if (customerLat == null || customerLng == null) {
+        return res.status(403).json({ error: 'Location permission required: please enable GPS inside the restaurant.' });
+      }
+      const dist = Math.round(distanceMeters(Number(gf.lat), Number(gf.lng), Number(customerLat), Number(customerLng)));
+      const allowed = Number(gf.radiusMeters) || 200;
+      if (dist > allowed) {
+        return res.status(403).json({
+          error: `You are ${dist}m away from the restaurant (allowed range: ${allowed}m). Orders only work inside the restaurant!`
+        });
+      }
     }
   }
 
@@ -590,9 +657,11 @@ app.post('/api/orders', (req, res) => {
           : customerNote.trim();
       }
       existing.updatedAt = new Date().toISOString();
+      // Single-use token rotation: retire old code immediately
+      const nextSessionCode = rotateTableSession(tenant, Number(tableNumber));
       saveStore();
       broadcast(tenant.slug, 'order_created', existing);
-      return res.status(200).json(existing);
+      return res.status(200).json({ ...existing, nextSessionCode });
     }
   }
 
@@ -620,9 +689,11 @@ app.post('/api/orders', (req, res) => {
   };
 
   tenant.orders.unshift(order);
+  // Single-use token rotation: retire old code immediately
+  const nextSessionCode = rotateTableSession(tenant, Number(tableNumber));
   saveStore();
   broadcast(tenant.slug, 'order_created', order);
-  res.status(201).json(order);
+  res.status(201).json({ ...order, nextSessionCode });
 });
 
 app.patch('/api/orders/:id/status', (req, res) => {
@@ -648,6 +719,8 @@ app.post('/api/orders/:id/confirm-payment', (req, res) => {
   order.paymentStatus = 'paid';
   order.billGenerated = true;
   order.paidAt = new Date().toISOString();
+  // Rotate session code on bill clearance
+  rotateTableSession(tenant, order.tableNumber);
   saveStore();
   broadcast(tenant.slug, 'payment_confirmed', order);
   res.json(order);
@@ -665,6 +738,8 @@ app.post('/api/orders/table/:tableNumber/confirm-all', (req, res) => {
       updated.push(order);
     }
   }
+  // Rotate session code on table clearance
+  rotateTableSession(tenant, tableNum);
   saveStore();
   broadcast(tenant.slug, 'payment_confirmed', { tableNumber: tableNum, updated });
   res.json({ ok: true, updatedCount: updated.length });
