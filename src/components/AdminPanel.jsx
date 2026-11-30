@@ -40,6 +40,7 @@ export default function AdminPanel({
   addMenuItem,
   updateMenuItem,
   deleteMenuItem,
+  releaseTable,
   lastEvent
 }) {
   const [unlocked, setUnlocked] = useState(
@@ -457,6 +458,12 @@ export default function AdminPanel({
                       ) : (
                         <p className="mt-2 text-[11px] text-slate-400">Free / Ready</p>
                       )}
+
+                      {state?.tableSessions?.[t.tableNum]?.status === 'occupied' && (
+                        <p className="mt-1.5 flex items-center gap-1 rounded-md bg-orange-100/70 px-2 py-0.5 text-[10px] font-extrabold text-orange-900">
+                          👤 Seated: {state?.tableSessions?.[t.tableNum]?.guestName || 'Guest'}
+                        </p>
+                      )}
                     </div>
 
                     <div className="mt-3 flex flex-col gap-1.5">
@@ -466,6 +473,16 @@ export default function AdminPanel({
                           className="w-full rounded-full bg-emerald-600 py-2 text-[11px] font-extrabold text-white shadow-xs hover:bg-emerald-500"
                         >
                           1-Click Paid & Bill
+                        </button>
+                      )}
+                      {state?.tableSessions?.[t.tableNum]?.status === 'occupied' && (
+                        <button
+                          onClick={async () => {
+                            if (releaseTable) await releaseTable(t.tableNum);
+                          }}
+                          className="w-full rounded-full border border-slate-200 bg-slate-50 py-1 text-[10px] font-bold text-slate-600 hover:bg-slate-100"
+                        >
+                          🔄 Clear / Reset Table Session
                         </button>
                       )}
                       <button

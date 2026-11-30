@@ -261,6 +261,108 @@ app.get('/api/table-session', (req, res) => {
   });
 });
 
+// Full Table Claiming API (from the diner's flowchart)
+app.post('/api/table/claim', (req, res) => {
+  const tenant = getTenant(req);
+  const { tableNumber, guestName = 'Diner', latitude, longitude, existingToken } = req.body;
+  const table = Number(tableNumber);
+  if (!table) return res.status(400).json({ error: 'Valid Table number is required' });
+
+  tenant.tableSessions = tenant.tableSessions || {};
+  const current = tenant.tableSessions[table];
+
+  // If client already holds the valid active session token for this table, resume session smoothly
+  if (existingToken && current?.token === String(existingToken).trim() && current?.status === 'occupied') {
+    return res.json({
+      success: true,
+      resumed: true,
+      tableNumber: table,
+      guestName: current.guestName || guestName,
+      sessionToken: current.token,
+      sessionCode: current.code
+    });
+  }
+
+  const secMode = tenant.hotel.securityMode || 'both';
+
+  // 1. Geofence Check (if mode is 'gps' or 'both')
+  if (secMode === 'gps' || secMode === 'both') {
+    const gf = tenant.hotel.geoFence;
+    if (gf?.enabled && gf.lat != null && gf.lng != null) {
+      if (latitude == null || longitude == null) {
+        return res.status(403).json({
+          error: 'Location permission required: ScanQ needs GPS to verify you are sitting inside the restaurant.'
+        });
+      }
+      const dist = Math.round(distanceMeters(Number(gf.lat), Number(gf.lng), Number(latitude), Number(longitude)));
+      const maxRadius = Number(gf.radiusMeters) || 200;
+      if (dist > maxRadius) {
+        return res.status(403).json({
+          error: `Geofence failed: Aap restaurant se ${dist}m door hain. Dine-in menu sirf restaurant ke andar (<= ${maxRadius}m) khulega.`,
+          distanceMeters: dist
+        });
+      }
+    }
+  }
+
+  // 2. Anti-Collision Table Lock Check:
+  // If table is already occupied by another guest with pending active orders, return 409 Conflict
+  const hasActiveOrders = tenant.orders?.some(
+    (o) => o.tableNumber === table && o.paymentStatus !== 'paid' && o.orderStatus !== 'delivered'
+  );
+  if (current?.status === 'occupied' && hasActiveOrders && current?.token) {
+    return res.status(409).json({
+      error: `Table #${table} pehle se "${current.guestName || 'Guest'}" ke naam par locked hai.`
+    });
+  }
+
+  // 3. Start Table Session & Lock Table
+  const sessionToken = 'SQ-SES-' + crypto.randomBytes(8).toString('hex').toUpperCase();
+  const sessionCode = 'SQ-' + Math.floor(1000 + Math.random() * 9000);
+  tenant.tableSessions[table] = {
+    token: sessionToken,
+    code: sessionCode,
+    guestName: String(guestName).trim() || 'Guest',
+    status: 'occupied',
+    latitude: latitude || null,
+    longitude: longitude || null,
+    claimedAt: new Date().toISOString()
+  };
+
+  saveStore();
+  broadcast(tenant.slug, 'table_claimed', {
+    tableNumber: table,
+    guestName: tenant.tableSessions[table].guestName,
+    claimedAt: tenant.tableSessions[table].claimedAt
+  });
+
+  res.json({
+    success: true,
+    tableNumber: table,
+    guestName: tenant.tableSessions[table].guestName,
+    sessionToken,
+    sessionCode
+  });
+});
+
+// Admin / Counter: Release or Clear Table Session
+app.post('/api/table/:tableNumber/release', (req, res) => {
+  const tenant = getTenant(req);
+  const table = Number(req.params.tableNumber);
+  tenant.tableSessions = tenant.tableSessions || {};
+  const nextCode = 'SQ-' + Math.floor(1000 + Math.random() * 9000);
+  tenant.tableSessions[table] = {
+    token: null,
+    code: nextCode,
+    guestName: null,
+    status: 'available',
+    releasedAt: new Date().toISOString()
+  };
+  saveStore();
+  broadcast(tenant.slug, 'table_released', { tableNumber: table });
+  res.json({ success: true, tableNumber: table, status: 'available' });
+});
+
 // Super Admin APIs (For Vishal's SaaS Business)
 app.post('/api/leads', (req, res) => {
   const {
@@ -581,7 +683,7 @@ app.post('/api/orders', (req, res) => {
   if (!isSubscriptionActive(tenant.subscription)) {
     return res.status(403).json({ error: 'Restaurant subscription is paused or expired. Please contact ScanQ.' });
   }
-  const { tableNumber, tableSig, items, paymentMethod, customerNote = '', utrNumber = '', customerLat, customerLng, sessionCode } = req.body;
+  const { tableNumber, tableSig, items, paymentMethod, customerNote = '', utrNumber = '', customerLat, customerLng, sessionCode, sessionToken } = req.body;
   if (!tableNumber || !Array.isArray(items) || items.length === 0) {
     return res.status(400).json({ error: 'Table number and items are required' });
   }
@@ -591,14 +693,14 @@ app.post('/api/orders', (req, res) => {
 
   const secMode = tenant.hotel.securityMode || 'both';
 
-  // 1. Dynamic Unique Session Code Check
+  // 1. Dynamic Unique Session Token & Code Check
   if (secMode === 'token' || secMode === 'both') {
     tenant.tableSessions = tenant.tableSessions || {};
     const activeSession = tenant.tableSessions[Number(tableNumber)];
-    if (!sessionCode) {
-      return res.status(403).json({ error: 'Security Session Code missing! Please refresh/scan the table QR code.' });
-    }
-    if (!activeSession || String(activeSession.code).trim() !== String(sessionCode).trim()) {
+    const tokenMatches = sessionToken && activeSession?.token && String(activeSession.token).trim() === String(sessionToken).trim();
+    const codeMatches = sessionCode && activeSession?.code && String(activeSession.code).trim() === String(sessionCode).trim();
+
+    if (!tokenMatches && !codeMatches) {
       return res.status(403).json({
         error: 'This QR Code Session has expired or was already used! Please scan the table QR code again for a fresh order.'
       });

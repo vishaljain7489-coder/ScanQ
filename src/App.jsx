@@ -130,6 +130,7 @@ export default function App() {
         addMenuItem={scanq.addMenuItem}
         updateMenuItem={scanq.updateMenuItem}
         deleteMenuItem={scanq.deleteMenuItem}
+        releaseTable={scanq.releaseTable}
         lastEvent={lastEvent}
       />
     );

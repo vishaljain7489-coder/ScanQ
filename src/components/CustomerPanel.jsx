@@ -122,15 +122,78 @@ export default function CustomerPanel({
   const [submitting, setSubmitting] = useState(false);
   const [geoCheck, setGeoCheck] = useState({ status: 'ok', message: '', subMessage: '', distance: null, zone: 'green', allowed: 200 });
   const [sessionCode, setSessionCode] = useState('');
+  const [sessionToken, setSessionToken] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem(`resto_session_${slug}_${tableNumber}`) || '';
+    }
+    return '';
+  });
+  const [guestName, setGuestName] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem(`resto_guest_${slug}_${tableNumber}`) || '';
+    }
+    return '';
+  });
+  const [claimError, setClaimError] = useState('');
+  const [claiming, setClaiming] = useState(false);
   const coordsRef = React.useRef(null);
 
+  // Full Table Claiming & Session Token Management
+  const claimTableSession = React.useCallback(async (customName = null) => {
+    setClaiming(true);
+    setClaimError('');
+    try {
+      const finalName = customName || guestName || 'Diner';
+      let lat = coordsRef.current?.lat || null;
+      let lng = coordsRef.current?.lng || null;
+
+      // Fast progressive GPS capture (with fallback so it never times out indoors)
+      if (!lat && typeof navigator !== 'undefined' && navigator.geolocation) {
+        try {
+          const fix = await captureAccurateGPS(3500);
+          lat = fix.lat;
+          lng = fix.lng;
+          coordsRef.current = { lat, lng };
+        } catch {}
+      }
+
+      const res = await fetch(`/api/table/claim?slug=${encodeURIComponent(slug)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          tableNumber,
+          guestName: finalName,
+          latitude: lat,
+          longitude: lng,
+          existingToken: sessionToken || undefined
+        })
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to claim table');
+      }
+
+      if (data.sessionToken) {
+        localStorage.setItem(`resto_session_${slug}_${tableNumber}`, data.sessionToken);
+        localStorage.setItem(`resto_guest_${slug}_${tableNumber}`, data.guestName || finalName);
+        setSessionToken(data.sessionToken);
+      }
+      if (data.sessionCode) {
+        setSessionCode(data.sessionCode);
+      }
+      if (data.guestName) {
+        setGuestName(data.guestName);
+      }
+    } catch (err) {
+      setClaimError(err.message);
+    } finally {
+      setClaiming(false);
+    }
+  }, [slug, tableNumber, guestName, sessionToken]);
+
   React.useEffect(() => {
-    fetch(`/api/table-session?slug=${encodeURIComponent(slug)}&table=${tableNumber}`)
-      .then((r) => r.json())
-      .then((data) => {
-        if (data.sessionCode) setSessionCode(data.sessionCode);
-      })
-      .catch(() => {});
+    claimTableSession();
   }, [slug, tableNumber]);
 
   const evaluatePosition = React.useCallback((pos, gf) => {
@@ -374,7 +437,8 @@ export default function CustomerPanel({
         customerNote: combinedNotes,
         customerLat,
         customerLng,
-        sessionCode: sessionCode || undefined
+        sessionCode: sessionCode || undefined,
+        sessionToken: sessionToken || (typeof window !== 'undefined' ? localStorage.getItem(`resto_session_${slug}_${tableNumber}`) : undefined)
       });
 
       if (order?.nextSessionCode) {
@@ -484,6 +548,29 @@ export default function CustomerPanel({
         <p className="mt-3 text-xs text-slate-400">
           This restaurant&apos;s ScanQ service is currently paused. Please order directly at the counter.
         </p>
+      </div>
+    );
+  }
+
+  if (claimError) {
+    return (
+      <div className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center bg-[#141414] px-6 text-center text-white">
+        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-red-500/20 text-3xl">🚫</div>
+        <h1 className="mt-4 text-xl font-extrabold text-red-400">Access Restricted</h1>
+        <p className="mt-1 text-sm font-bold text-white">{hotel.name} • Table #{tableNumber}</p>
+        <div className="mt-4 rounded-2xl border border-red-500/30 bg-red-500/10 p-4 text-xs text-red-200 leading-relaxed">
+          {claimError}
+        </div>
+        <p className="mt-3 text-[11px] text-slate-400">
+          Dine-in menu &amp; ordering is only active while seated physically at Table #{tableNumber}.
+        </p>
+        <button
+          onClick={() => claimTableSession('Guest')}
+          disabled={claiming}
+          className="mt-6 rounded-full bg-orange-500 px-6 py-2.5 text-xs font-extrabold text-white hover:bg-orange-600 transition disabled:opacity-50"
+        >
+          {claiming ? 'Verifying Location...' : 'Retry Table Access 🔄'}
+        </button>
       </div>
     );
   }

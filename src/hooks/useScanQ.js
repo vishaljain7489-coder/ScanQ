@@ -297,6 +297,8 @@ export function useScanQ(onEventCallback, slug = 'royal-spice') {
       api(`/api/orders/${id}/status`, 'PATCH', { orderStatus, etaMinutes }),
     confirmPayment: (id) => api(`/api/orders/${id}/confirm-payment`, 'POST'),
     confirmTablePayments: (tableNumber) => api(`/api/orders/table/${tableNumber}/confirm-all`, 'POST'),
+    claimTable: (payload) => api('/api/table/claim', 'POST', payload),
+    releaseTable: (tableNumber) => api(`/api/table/${tableNumber}/release`, 'POST'),
     sendServiceRequest: (payload) => api('/api/service-requests', 'POST', payload),
     resolveServiceRequest: (id) => api(`/api/service-requests/${id}/resolve`, 'PATCH'),
     submitFeedback: (payload) => api('/api/feedback', 'POST', payload),
