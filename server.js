@@ -169,7 +169,11 @@ function broadcast(slug, eventType, payload = {}) {
   const data = JSON.stringify({ type: eventType, slug, payload, state: tenant, timestamp: Date.now() });
   for (const client of sseClients) {
     if (client.slug === slug || client.slug === '__all__') {
-      client.res.write(`event: message\ndata: ${data}\n\n`);
+      try {
+        client.res.write(`event: message\ndata: ${data}\n\n`);
+      } catch {
+        sseClients.delete(client);
+      }
     }
   }
 }
@@ -188,7 +192,14 @@ app.get('/api/events', (req, res) => {
 
   const client = { res, slug: tenant.slug };
   sseClients.add(client);
-  const keepAlive = setInterval(() => res.write(': ping\n\n'), 25000);
+  const keepAlive = setInterval(() => {
+    try {
+      res.write(': ping\n\n');
+    } catch {
+      clearInterval(keepAlive);
+      sseClients.delete(client);
+    }
+  }, 20000);
 
   req.on('close', () => {
     clearInterval(keepAlive);

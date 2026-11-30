@@ -39,7 +39,11 @@ export default function KitchenPanel({
 
   React.useEffect(() => {
     if (!lastEvent || !soundOn) return;
-    if (lastEvent.type === 'order_created' || lastEvent.type === 'service_request') {
+    if (
+      lastEvent.type === 'order_created' ||
+      lastEvent.type === 'service_request' ||
+      lastEvent.type === 'order_updated'
+    ) {
       playChime('alert');
       speakHindiAlert(lastEvent.type, lastEvent.payload);
     }

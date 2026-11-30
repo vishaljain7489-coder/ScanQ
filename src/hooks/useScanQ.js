@@ -195,9 +195,17 @@ export function notifyBrowser(title, body) {
   }
 }
 
+let activeUtterance = null; // Prevent Chrome garbage collection bug
+
 export function speakHindiAlert(type, payload = {}) {
   try {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    if (typeof window === 'undefined') return;
+
+    // Always ensure loud audio chime plays first
+    playChime('alert');
+
+    if (!('speechSynthesis' in window)) return;
+
     const table = payload?.tableNumber || '';
     let text = '';
 
@@ -207,8 +215,8 @@ export function speakHindiAlert(type, payload = {}) {
       else if (reqType === 'call_waiter') text = `टेबल नंबर ${table} पर वेटर को बुलाया गया है`;
       else if (reqType === 'clean_table') text = `टेबल नंबर ${table} की सफाई करनी है`;
       else if (reqType === 'extra_plates') text = `टेबल नंबर ${table} पर एक्स्ट्रा प्लेट चाहिए`;
-      else text = `टेबल नंबर ${table} से नया मैसेज आया है, ${payload?.label || ''}`;
-    } else if (type === 'order_created' || (type === 'order_updated' && payload?.isAddOn)) {
+      else text = `टेबल नंबर ${table} से नया संदेश आया है`;
+    } else if (type === 'order_created' || type === 'order_updated') {
       if (payload?.isAddOn) {
         text = `टेबल नंबर ${table} से ऑर्डर में नए आइटम जोड़े गए हैं`;
       } else if (payload?.paymentMethod === 'online') {
@@ -219,12 +227,39 @@ export function speakHindiAlert(type, payload = {}) {
     }
 
     if (!text) return;
-    window.speechSynthesis.cancel();
-    window.speechSynthesis.resume();
+
+    try {
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.resume();
+    } catch {}
+
     const utter = new SpeechSynthesisUtterance(text);
+    activeUtterance = utter;
     utter.lang = 'hi-IN';
     utter.rate = 0.95;
-    window.speechSynthesis.speak(utter);
+    utter.pitch = 1.0;
+    utter.volume = 1.0;
+
+    utter.onend = () => {
+      activeUtterance = null;
+    };
+    utter.onerror = () => {
+      activeUtterance = null;
+    };
+
+    try {
+      const voices = window.speechSynthesis.getVoices();
+      const hiVoice =
+        voices.find((v) => v.lang === 'hi-IN' || v.lang.startsWith('hi')) ||
+        voices.find((v) => v.lang.includes('IN'));
+      if (hiVoice) utter.voice = hiVoice;
+    } catch {}
+
+    setTimeout(() => {
+      try {
+        window.speechSynthesis.speak(utter);
+      } catch {}
+    }, 60);
   } catch {
     // ignore speech synthesis errors
   }
@@ -233,40 +268,110 @@ export function speakHindiAlert(type, payload = {}) {
 export function useScanQ(onEventCallback, slug = 'royal-spice') {
   const [state, setState] = useState(null);
   const [connected, setConnected] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState(null);
   const callbackRef = useRef(onEventCallback);
   callbackRef.current = onEventCallback;
 
   useEffect(() => {
-    let es;
+    let es = null;
+    let reconnectTimer = null;
+    let pollTimer = null;
+    let isUnmounted = false;
     const qs = `?slug=${encodeURIComponent(slug)}`;
 
-    const connect = () => {
-      es = new EventSource(`/api/events${qs}`);
-      es.onopen = () => setConnected(true);
-      es.onmessage = (ev) => {
-        try {
-          const parsed = JSON.parse(ev.data);
-          if (parsed.state) {
-            setState(parsed.state);
+    const syncState = (freshState) => {
+      if (!freshState || isUnmounted) return;
+      setLastSyncedAt(Date.now());
+      setState((prev) => {
+        // Detect newly arrived orders for voice/sound if SSE was delayed or offline
+        if (prev?.orders && freshState?.orders) {
+          const oldIds = new Set(prev.orders.map((o) => o.id));
+          for (const newO of freshState.orders) {
+            if (!oldIds.has(newO.id) && callbackRef.current) {
+              callbackRef.current({ type: 'order_created', payload: newO, isPolled: true });
+            }
           }
-          if (parsed.type && parsed.type !== 'init' && callbackRef.current) {
-            callbackRef.current(parsed);
-          }
-        } catch {
-          // ignore malformed event
         }
-      };
-      es.onerror = () => setConnected(false);
+        return freshState;
+      });
     };
 
-    fetch(`/api/state${qs}`)
-      .then((r) => r.json())
-      .then((data) => setState(data))
-      .catch(() => {});
+    const fetchState = async () => {
+      try {
+        const res = await fetch(`/api/state${qs}`);
+        if (res.ok) {
+          const data = await res.json();
+          syncState(data);
+          if (!connected && !isUnmounted) setConnected(true);
+          return data;
+        }
+      } catch {
+        // ignore transient network glitch
+      }
+      return null;
+    };
 
-    connect();
+    const connectSSE = () => {
+      if (isUnmounted) return;
+      if (es) {
+        try { es.close(); } catch {}
+        es = null;
+      }
+
+      try {
+        es = new EventSource(`/api/events${qs}`);
+        es.onopen = () => {
+          if (!isUnmounted) setConnected(true);
+        };
+        es.onmessage = (ev) => {
+          if (isUnmounted) return;
+          try {
+            const parsed = JSON.parse(ev.data);
+            if (parsed.state) {
+              syncState(parsed.state);
+            }
+            if (parsed.type && parsed.type !== 'init' && callbackRef.current) {
+              callbackRef.current(parsed);
+            }
+          } catch {
+            // ignore malformed event
+          }
+        };
+        es.onerror = () => {
+          if (isUnmounted) return;
+          setConnected(false);
+          try { es.close(); } catch {}
+          es = null;
+          // Auto-reconnect with 2.5s backoff
+          if (!reconnectTimer) {
+            reconnectTimer = setTimeout(() => {
+              reconnectTimer = null;
+              connectSSE();
+            }, 2500);
+          }
+        };
+      } catch {
+        setConnected(false);
+      }
+    };
+
+    // 1. Initial State Fetch
+    fetchState();
+    // 2. Realtime SSE Connection
+    connectSSE();
+
+    // 3. Rock-Solid Background Poller (Runs every 3.5s to guarantee 0% freeze)
+    pollTimer = setInterval(() => {
+      fetchState();
+    }, 3500);
+
     return () => {
-      if (es) es.close();
+      isUnmounted = true;
+      if (es) {
+        try { es.close(); } catch {}
+      }
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      if (pollTimer) clearInterval(pollTimer);
     };
   }, [slug]);
 
@@ -292,11 +397,21 @@ export function useScanQ(onEventCallback, slug = 'royal-spice') {
   return {
     state,
     connected,
+    lastSyncedAt,
     slug,
     verifyPin: (role, pin) => api('/api/auth/verify', 'POST', { role, pin }),
     placeOrder: (payload) => api('/api/orders', 'POST', payload),
-    updateOrderStatus: (id, orderStatus, etaMinutes) =>
-      api(`/api/orders/${id}/status`, 'PATCH', { orderStatus, etaMinutes }),
+    updateOrderStatus: async (id, orderStatus, etaMinutes) => {
+      // Optimistic instant local UI response (0ms freeze)
+      setState((prev) => {
+        if (!prev?.orders) return prev;
+        const updated = prev.orders.map((o) =>
+          o.id === id ? { ...o, orderStatus, etaMinutes: etaMinutes !== undefined ? etaMinutes : o.etaMinutes } : o
+        );
+        return { ...prev, orders: updated };
+      });
+      return api(`/api/orders/${id}/status`, 'PATCH', { orderStatus, etaMinutes });
+    },
     confirmPayment: (id) => api(`/api/orders/${id}/confirm-payment`, 'POST'),
     confirmTablePayments: (tableNumber) => api(`/api/orders/table/${tableNumber}/confirm-all`, 'POST'),
     claimTable: (payload) => api('/api/table/claim', 'POST', payload),
