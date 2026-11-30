@@ -406,90 +406,96 @@ export default function AdminPanel({
             <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
               Live Tables (Red = Payment Due • Green = Paid)
             </h2>
-            <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+            <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
               {tableSummaries.map((t) => {
                 const hasPending = t.pendingTotal > 0;
                 const isBlinkingGreen = t.recentlyPaid;
+                const sessionInfo = state?.tableSessions?.[t.tableNum];
+                const isOccupied = sessionInfo?.status === 'occupied';
+
                 return (
                   <div
                     key={t.tableNum}
-                    className={`flex flex-col justify-between rounded-2xl border p-3.5 shadow-2xs transition ${
+                    className={`flex flex-col justify-between rounded-2xl border p-5 shadow-sm transition-all duration-200 ${
                       hasPending
-                        ? 'border-red-400 bg-red-50'
+                        ? 'border-red-300 bg-red-50/70 ring-1 ring-red-400/30'
                         : isBlinkingGreen
-                        ? 'animate-pulse border-emerald-500 bg-emerald-100 ring-2 ring-emerald-400/50'
-                        : 'border-slate-200 bg-white'
+                        ? 'animate-pulse border-emerald-500 bg-emerald-50 ring-2 ring-emerald-400/50'
+                        : 'border-slate-200 bg-white hover:border-slate-300'
                     }`}
                   >
                     <div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm font-extrabold text-slate-900">Table #{t.tableNum}</span>
+                      <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                        <span className="text-base font-extrabold text-slate-900">Table #{t.tableNum}</span>
                         {hasPending ? (
-                          <span className="rounded-full bg-red-600 px-2 py-0.5 text-[10px] font-bold text-white">
-                            RED
+                          <span className="rounded-full bg-red-600 px-3 py-1 text-xs font-black text-white shadow-xs">
+                            RED • DUE
                           </span>
                         ) : isBlinkingGreen ? (
-                          <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white">
-                            GREEN
+                          <span className="rounded-full bg-emerald-600 px-3 py-1 text-xs font-black text-white shadow-xs">
+                            GREEN • PAID
                           </span>
                         ) : (
-                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500">
+                          <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-500">
                             Free
                           </span>
                         )}
                       </div>
 
-                      {hasPending ? (
-                        <div className="mt-2 text-xs">
-                          <p className="text-[11px] text-slate-600">{t.pendingOrders.length} active order(s)</p>
-                          <p className="mt-0.5 font-extrabold text-red-700">
-                            Due: {hotel.currency}
-                            {t.pendingTotal}
-                          </p>
-                        </div>
-                      ) : isBlinkingGreen ? (
-                        <div className="mt-2 text-xs">
-                          <p className="font-extrabold text-emerald-700">
-                            Paid: {hotel.currency}
-                            {t.lastPaidAmount}
-                          </p>
-                          <p className="text-[10px] text-emerald-600">Resetting in 5s...</p>
-                        </div>
-                      ) : (
-                        <p className="mt-2 text-[11px] text-slate-400">Free / Ready</p>
-                      )}
+                      <div className="py-3">
+                        {hasPending ? (
+                          <div>
+                            <p className="text-xs font-bold text-slate-600">
+                              {t.pendingOrders.length} Active Order{t.pendingOrders.length > 1 ? 's' : ''}
+                            </p>
+                            <p className="mt-1 text-lg font-black text-red-600">
+                              Due: {hotel.currency}{t.pendingTotal}
+                            </p>
+                          </div>
+                        ) : isBlinkingGreen ? (
+                          <div>
+                            <p className="text-base font-extrabold text-emerald-700">
+                              Paid: {hotel.currency}{t.lastPaidAmount}
+                            </p>
+                            <p className="text-[11px] font-semibold text-emerald-600">Auto-resetting soon...</p>
+                          </div>
+                        ) : (
+                          <p className="text-xs font-medium text-slate-400">Ready for next guest</p>
+                        )}
 
-                      {state?.tableSessions?.[t.tableNum]?.status === 'occupied' && (
-                        <p className="mt-1.5 flex items-center gap-1 rounded-md bg-orange-100/70 px-2 py-0.5 text-[10px] font-extrabold text-orange-900">
-                          👤 Seated: {state?.tableSessions?.[t.tableNum]?.guestName || 'Guest'}
-                        </p>
-                      )}
+                        {isOccupied && (
+                          <div className="mt-2.5 flex items-center gap-1.5 rounded-xl bg-orange-100/80 px-2.5 py-1 text-[11px] font-extrabold text-orange-950">
+                            <span>👤</span>
+                            <span>Seated: <strong>{sessionInfo?.guestName || 'Guest'}</strong></span>
+                          </div>
+                        )}
+                      </div>
                     </div>
 
-                    <div className="mt-3 flex flex-col gap-1.5">
+                    <div className="pt-3 border-t border-slate-100 flex flex-col gap-2">
                       {hasPending && (
                         <button
                           onClick={() => confirmTablePayments(t.tableNum)}
-                          className="w-full rounded-full bg-emerald-600 py-2 text-[11px] font-extrabold text-white shadow-xs hover:bg-emerald-500"
+                          className="w-full rounded-xl bg-emerald-600 py-2.5 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-500 transition active:scale-98"
                         >
-                          1-Click Paid & Bill
+                          1-Click Paid &amp; Bill
                         </button>
                       )}
-                      {state?.tableSessions?.[t.tableNum]?.status === 'occupied' && (
+                      {isOccupied && (
                         <button
                           onClick={async () => {
                             if (releaseTable) await releaseTable(t.tableNum);
                           }}
-                          className="w-full rounded-full border border-slate-200 bg-slate-50 py-1 text-[10px] font-bold text-slate-600 hover:bg-slate-100"
+                          className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 text-[11px] font-bold text-slate-700 hover:bg-slate-100 transition"
                         >
                           🔄 Clear / Reset Table Session
                         </button>
                       )}
                       <button
                         onClick={() => navigate(`/r/${slug}/table/${t.tableNum}`)}
-                        className="flex w-full items-center justify-center gap-1 rounded-full border border-slate-200 bg-white py-1.5 text-[11px] font-bold text-slate-700"
+                        className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 transition"
                       >
-                        View <ExternalLink className="h-3 w-3" />
+                        View Table <ExternalLink className="h-3.5 w-3.5" />
                       </button>
                     </div>
                   </div>
@@ -567,58 +573,103 @@ export default function AdminPanel({
                 return (
                   <div
                     key={order.id}
-                    className={`rounded-2xl border bg-white p-4 shadow-2xs ${
-                      isPaid ? 'border-emerald-200' : 'border-red-300'
+                    className={`rounded-2xl border bg-white p-5 shadow-sm transition-all duration-200 space-y-3.5 ${
+                      isPaid ? 'border-emerald-200' : 'border-red-300 ring-1 ring-red-400/20'
                     }`}
                   >
                     <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <span className="rounded-lg bg-[#141414] px-2.5 py-1 text-xs font-extrabold text-white">
+                      <div className="flex items-center gap-2.5">
+                        <span className="rounded-xl bg-[#141414] px-3 py-1.5 text-xs font-black text-white">
                           Table #{order.tableNumber}
                         </span>
-                        <span className="text-xs font-extrabold text-slate-900">{order.id}</span>
+                        <span className="text-xs font-extrabold text-slate-800">{order.id}</span>
+                        {order.hasAddOns && (
+                          <span className="rounded-full bg-amber-100 border border-amber-300 px-2 py-0.5 text-[10px] font-extrabold text-amber-900">
+                            ⚡ Round {order.roundCount || 2}
+                          </span>
+                        )}
                       </div>
                       {isPaid ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-bold text-emerald-700">
-                          <CheckCircle2 className="h-3.5 w-3.5" /> Green • Paid
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 text-xs font-black text-emerald-800">
+                          <CheckCircle2 className="h-3.5 w-3.5" /> PAID
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-red-100 px-2.5 py-1 text-[11px] font-bold text-red-700">
-                          <AlertCircle className="h-3.5 w-3.5" /> Red • Due
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-red-100 px-3 py-1 text-xs font-black text-red-800">
+                          <AlertCircle className="h-3.5 w-3.5" /> DUE
                         </span>
                       )}
                     </div>
 
-                    <p className="mt-2 text-xs text-slate-600">
-                      {order.items.map((i) => `${i.qty}× ${i.name}`).join(', ')}
-                    </p>
+                    {/* Food Items with Badges */}
+                    <div className="space-y-1.5 rounded-xl bg-slate-50 p-3">
+                      {order.items.map((it, idx) => (
+                        <div key={idx} className="flex items-center justify-between text-xs">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-extrabold text-slate-900">
+                              <span className="mr-1.5 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-black text-slate-800">
+                                {it.qty}×
+                              </span>
+                              {it.name}
+                            </span>
+                            {it.isAddOn && (
+                              <span className="rounded bg-amber-200 px-1.5 py-0.5 text-[9px] font-extrabold text-amber-900">
+                                Add-on
+                              </span>
+                            )}
+                            {it.prepType === 'jain' && (
+                              <span className="rounded bg-emerald-100 text-emerald-800 px-1.5 py-0.5 text-[9px] font-extrabold">
+                                🌿 Jain
+                              </span>
+                            )}
+                            {it.spiceLevel && it.spiceLevel !== 'medium' && (
+                              <span className="rounded bg-orange-100 text-orange-800 px-1.5 py-0.5 text-[9px] font-extrabold">
+                                🌶️ {it.spiceLevel}
+                              </span>
+                            )}
+                          </div>
+                          <span className="font-bold text-slate-600">
+                            {hotel.currency}{it.price * it.qty}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+
+                    {order.customerNote && (
+                      <div className="rounded-xl border border-orange-200 bg-orange-50 px-3 py-2 text-xs text-orange-950 font-medium">
+                        📝 <strong>Kitchen Note:</strong> {order.customerNote}
+                      </div>
+                    )}
+
                     {order.utrNumber && (
-                      <p className="mt-1 inline-block rounded-lg bg-amber-100 px-2 py-0.5 text-[11px] font-extrabold text-amber-900">
+                      <p className="inline-block rounded-lg bg-amber-100 px-2.5 py-1 text-xs font-extrabold text-amber-950">
                         UPI UTR: {order.utrNumber}
                       </p>
                     )}
-                    <p className="mt-1 text-[11px] text-slate-400">
-                      Status: <strong className="uppercase text-slate-700">{order.orderStatus}</strong> •{' '}
-                      {order.paymentMethod.replaceAll('_', ' ')}
-                    </p>
 
-                    <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-3">
-                      <span className="text-base font-extrabold text-slate-900">
-                        {hotel.currency}
-                        {order.total}
-                      </span>
+                    <div className="flex items-center justify-between text-xs text-slate-500 pt-1">
+                      <span>Status: <strong className="uppercase text-slate-800">{order.orderStatus}</strong></span>
+                      <span>Payment: <strong className="capitalize text-slate-800">{order.paymentMethod.replaceAll('_', ' ')}</strong></span>
+                    </div>
+
+                    <div className="flex items-center justify-between border-t border-slate-100 pt-3">
+                      <div>
+                        <span className="text-xs text-slate-400">Total Bill</span>
+                        <p className="text-lg font-black text-slate-950">
+                          {hotel.currency}{order.total}
+                        </p>
+                      </div>
                       <div className="flex items-center gap-2">
                         {!isPaid && (
                           <button
                             onClick={() => confirmPayment(order.id)}
-                            className="rounded-full bg-emerald-600 px-4 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-emerald-500"
+                            className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-500 transition active:scale-98"
                           >
                             Confirm Payment &amp; Send Bill
                           </button>
                         )}
                         <button
                           onClick={() => deleteOrder(order.id)}
-                          className="rounded-full border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-600 hover:bg-red-100"
+                          className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-600 hover:bg-red-100 transition"
                           title="Move to Recycle Bin"
                         >
                           🗑️
@@ -890,72 +941,52 @@ export default function AdminPanel({
                     </div>
                   </div>
 
-                  {/* Primary Visual Map Button */}
-                  <button
-                    type="button"
-                    onClick={() => setShowMapModal(true)}
-                    className="mt-2.5 flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-orange-500 via-amber-500 to-orange-600 py-2.5 text-xs font-extrabold text-white shadow-md hover:brightness-105 active:scale-98 transition"
-                  >
-                    <Map className="h-4 w-4" />
-                    🗺️ Open Interactive Map & Circle (नक्शे पर दायरा बनाएं)
-                  </button>
-
-                  <div className="mt-2.5 grid grid-cols-2 gap-2">
+                  {/* 1-Click Zero-Config Location Lock (No confusion, instant setup) */}
+                  <div className="mt-3 space-y-2">
                     <button
                       type="button"
                       onClick={async () => {
-                        setGeoStatusMsg('📡 Locking GPS... (Kripya screen par "Allow" karein)');
-                        try {
-                          const fix = await captureAccurateGPS(5000, (prog) => {
-                            setGeoStatusMsg(`📡 GPS Lock mil raha hai: ±${prog.accuracy}m...`);
-                          });
-                          const nextGeo = {
-                            ...((hotelForm || hotel).geoFence || {}),
-                            enabled: true,
-                            lat: fix.lat,
-                            lng: fix.lng,
-                            radiusMeters: (hotelForm || hotel).geoFence?.radiusMeters || 35
-                          };
-                          setHotelForm({ ...(hotelForm || hotel), geoFence: nextGeo });
-                          await updateHotel({ geoFence: nextGeo });
-                          setAutoMeasure(true);
-                          setGeoStatusMsg(`✅ Center Set (±${fix.accuracy}m)! Ab gate tak chalein — range auto-measure hoga!`);
-                        } catch (err) {
-                          setGeoStatusMsg(`❌ ${err.message}`);
+                        setGeoStatusMsg('📡 Getting current GPS coordinates...');
+                        if (typeof navigator === 'undefined' || !navigator.geolocation) {
+                          setGeoStatusMsg('❌ Geolocation not supported on this browser.');
+                          return;
                         }
+                        navigator.geolocation.getCurrentPosition(
+                          async (pos) => {
+                            const lat = pos.coords.latitude;
+                            const lng = pos.coords.longitude;
+                            const radius = 250; // Smart 250m safe perimeter
+                            const nextGeo = {
+                              ...((hotelForm || hotel).geoFence || {}),
+                              enabled: true,
+                              lat,
+                              lng,
+                              radiusMeters: radius
+                            };
+                            setHotelForm({ ...(hotelForm || hotel), geoFence: nextGeo });
+                            await updateHotel({ geoFence: nextGeo });
+                            setGeoStatusMsg(`✅ 1-Click Success! Shop location locked. Orders outside 250m are 100% BLOCKED.`);
+                          },
+                          (err) => {
+                            setGeoStatusMsg(`❌ Location Error: ${err.message}. Please allow GPS permission.`);
+                          },
+                          { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 }
+                        );
                       }}
-                      className="rounded-lg bg-slate-900 px-2.5 py-2 text-[11px] font-bold text-white shadow-xs hover:bg-black"
+                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 py-3 text-xs font-black text-white shadow-md hover:bg-black active:scale-98 transition"
                     >
-                      1. Auto-Detect Center GPS
+                      <Crosshair className="h-4 w-4 text-emerald-400" />
+                      📍 1-Click Auto-Lock Shop Location (250m Safe Radius)
                     </button>
 
+                    {/* Secondary Visual Map Button for manual fine-tuning */}
                     <button
                       type="button"
-                      onClick={async () => {
-                        if (autoMeasure) {
-                          const currentGf = (hotelForm || hotel).geoFence || {};
-                          const finalRadius = Math.max(5, liveAdminDist || currentGf.radiusMeters || 35);
-                          const nextGeo = { ...currentGf, enabled: true, radiusMeters: finalRadius };
-                          setAutoMeasure(false);
-                          setHotelForm({ ...(hotelForm || hotel), geoFence: nextGeo });
-                          await updateHotel({ geoFence: nextGeo });
-                          setGeoStatusMsg(`✅ Auto-Measured & Saved: ${finalRadius}m!`);
-                        } else {
-                          if (!gfLat || !gfLng) {
-                            setGeoStatusMsg('❌ Pehle "1. Auto-Detect Center GPS" ya Manual Lat/Lng dalein!');
-                            return;
-                          }
-                          setAutoMeasure(true);
-                          setGeoStatusMsg('🚶 Auto-Measure ON — gate tak chalkar "Save" dabayein!');
-                        }
-                      }}
-                      className={`rounded-lg px-2.5 py-2 text-[11px] font-bold text-white ${
-                        autoMeasure ? 'animate-pulse bg-emerald-600' : 'bg-orange-500 hover:bg-orange-600'
-                      }`}
+                      onClick={() => setShowMapModal(true)}
+                      className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 transition"
                     >
-                      {autoMeasure
-                        ? `✅ Save (${Math.max(5, liveAdminDist || 0)}m)`
-                        : '2. Auto-Measure Walk'}
+                      <Map className="h-4 w-4 text-orange-500" />
+                      🗺️ Open Visual Map &amp; Circle (Optional Fine-Tuning)
                     </button>
                   </div>
 

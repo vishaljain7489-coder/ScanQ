@@ -100,6 +100,9 @@ export default function CustomerPanel({
   const [dishNote, setDishNote] = useState('');
 
   const [customerNote, setCustomerNote] = useState('');
+  const [spiceLevel, setSpiceLevel] = useState('medium'); // 'low' | 'medium' | 'high'
+  const [prepType, setPrepType] = useState('regular'); // 'regular' | 'jain' | 'diet'
+  const [selectedQuickNotes, setSelectedQuickNotes] = useState([]);
   const [paymentMethod, setPaymentMethod] = useState('online');
   const [utrNumber, setUtrNumber] = useState('');
   const [cartOpen, setCartOpen] = useState(false);
@@ -421,8 +424,10 @@ export default function CustomerPanel({
         }
       }
 
+      const quickNoteText = selectedQuickNotes.join(', ');
       const combinedNotes = [
         customerNote.trim(),
+        quickNoteText,
         ...cartItems.filter((i) => i.note).map((i) => `${i.name}: ${i.note}`)
       ]
         .filter(Boolean)
@@ -431,10 +436,21 @@ export default function CustomerPanel({
       const order = await placeOrder({
         tableNumber,
         tableSig,
-        items: cartItems.map((i) => ({ id: i.id, name: i.name, price: i.price, qty: i.qty })),
+        items: cartItems.map((i) => ({
+          id: i.id,
+          name: i.name,
+          price: i.price,
+          qty: i.qty,
+          spiceLevel: spiceLevel,
+          prepType: prepType,
+          note: i.note || ''
+        })),
         paymentMethod,
         utrNumber: paymentMethod === 'online' ? utrNumber.trim() : '',
         customerNote: combinedNotes,
+        spiceLevel,
+        prepType,
+        cookingNotes: quickNoteText,
         customerLat,
         customerLng,
         sessionCode: sessionCode || undefined,
@@ -1365,14 +1381,107 @@ export default function CustomerPanel({
                   ))}
                 </div>
 
-                <div className="mt-4">
-                  <input
-                    type="text"
-                    value={customerNote}
-                    onChange={(e) => setCustomerNote(e.target.value)}
-                    placeholder="Kitchen note (optional)..."
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
-                  />
+                {/* 🍳 Cooking & Taste Preferences (तीखापन, जैन, कुकिंग निर्देश) */}
+                <div className="mt-4 rounded-2xl border border-orange-200 bg-orange-50/50 p-3.5">
+                  <p className="flex items-center gap-1.5 text-xs font-extrabold text-slate-900">
+                    <span>🍳</span> Chef Preferences (खाना कैसे बनाएँ?)
+                  </p>
+
+                  {/* 1. Spice Level (तीखापन) */}
+                  <div className="mt-2.5">
+                    <span className="text-[11px] font-bold text-slate-600">Spice Level (तीखापन):</span>
+                    <div className="mt-1 grid grid-cols-3 gap-1.5">
+                      {[
+                        { id: 'low', label: '🟢 Mild (कम)', tip: 'कम तीखा' },
+                        { id: 'medium', label: '🟡 Medium', tip: 'मीडियम' },
+                        { id: 'high', label: '🔴 High (ज़्यादा)', tip: 'तीखा' }
+                      ].map((sp) => (
+                        <button
+                          key={sp.id}
+                          type="button"
+                          onClick={() => setSpiceLevel(sp.id)}
+                          className={`rounded-xl border py-1.5 text-[11px] font-extrabold transition-all ${
+                            spiceLevel === sp.id
+                              ? 'border-orange-500 bg-orange-500 text-white shadow-xs'
+                              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                          }`}
+                        >
+                          {sp.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* 2. Preparation Type (तैयारी: Regular vs Jain vs Diet) */}
+                  <div className="mt-2.5">
+                    <span className="text-[11px] font-bold text-slate-600">Food Type (शैली):</span>
+                    <div className="mt-1 grid grid-cols-3 gap-1.5">
+                      {[
+                        { id: 'regular', label: '🍽️ Regular', tip: 'सामान्य' },
+                        { id: 'jain', label: '🌿 Pure Jain', tip: 'No Onion Garlic' },
+                        { id: 'diet', label: '🥗 Less Oil', tip: 'हल्का तेल' }
+                      ].map((pr) => (
+                        <button
+                          key={pr.id}
+                          type="button"
+                          onClick={() => setPrepType(pr.id)}
+                          className={`rounded-xl border py-1.5 text-[11px] font-extrabold transition-all ${
+                            prepType === pr.id
+                              ? 'border-emerald-600 bg-emerald-600 text-white shadow-xs'
+                              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                          }`}
+                        >
+                          {pr.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* 3. Quick Chips (No Onion Garlic, Extra Butter, Less Salt, etc.) */}
+                  <div className="mt-2.5">
+                    <span className="text-[11px] font-bold text-slate-600">Quick Instructions (क्लिक करें):</span>
+                    <div className="mt-1 flex flex-wrap gap-1.5">
+                      {[
+                        '🧅 No Onion Garlic',
+                        '🧈 Extra Butter',
+                        '🧂 Less Salt',
+                        '🥣 Extra Chutney',
+                        '🔥 Extra Crispy',
+                        '🧒 For Kids (Very Mild)'
+                      ].map((chip) => {
+                        const isSelected = selectedQuickNotes.includes(chip);
+                        return (
+                          <button
+                            key={chip}
+                            type="button"
+                            onClick={() => {
+                              setSelectedQuickNotes((prev) =>
+                                isSelected ? prev.filter((x) => x !== chip) : [...prev, chip]
+                              );
+                            }}
+                            className={`rounded-full px-2.5 py-1 text-[10px] font-bold transition-all ${
+                              isSelected
+                                ? 'bg-orange-600 text-white'
+                                : 'border border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                            }`}
+                          >
+                            {chip}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* 4. Custom Special Note */}
+                  <div className="mt-2.5">
+                    <input
+                      type="text"
+                      value={customerNote}
+                      onChange={(e) => setCustomerNote(e.target.value)}
+                      placeholder="Special note for Chef (e.g. extra crispy, kids food)..."
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 placeholder-slate-400 focus:border-orange-500 focus:outline-none"
+                    />
+                  </div>
                 </div>
 
                 {/* 3 Payment Options */}

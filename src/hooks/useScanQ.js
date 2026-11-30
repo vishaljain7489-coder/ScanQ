@@ -208,8 +208,10 @@ export function speakHindiAlert(type, payload = {}) {
       else if (reqType === 'clean_table') text = `टेबल नंबर ${table} की सफाई करनी है`;
       else if (reqType === 'extra_plates') text = `टेबल नंबर ${table} पर एक्स्ट्रा प्लेट चाहिए`;
       else text = `टेबल नंबर ${table} से नया मैसेज आया है, ${payload?.label || ''}`;
-    } else if (type === 'order_created') {
-      if (payload?.paymentMethod === 'online') {
+    } else if (type === 'order_created' || (type === 'order_updated' && payload?.isAddOn)) {
+      if (payload?.isAddOn) {
+        text = `टेबल नंबर ${table} से ऑर्डर में नए आइटम जोड़े गए हैं`;
+      } else if (payload?.paymentMethod === 'online') {
         text = `टेबल नंबर ${table} पर नया ऑर्डर आया है, कृपया यू पी आई पेमेंट चेक करें`;
       } else {
         text = `टेबल नंबर ${table} पर नया ऑर्डर आया है`;

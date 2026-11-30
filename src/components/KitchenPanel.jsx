@@ -235,9 +235,16 @@ export default function KitchenPanel({
                   </div>
 
                   <div className="mt-3 flex items-center justify-between text-xs">
-                    <span className="rounded-full bg-white/10 px-2.5 py-1 font-bold uppercase tracking-wider text-orange-300">
-                      {order.orderStatus}
-                    </span>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="rounded-full bg-white/10 px-2.5 py-1 font-bold uppercase tracking-wider text-orange-300">
+                        {order.orderStatus}
+                      </span>
+                      {order.hasAddOns && (
+                        <span className="rounded-full bg-amber-400 px-2 py-0.5 text-[10px] font-extrabold text-slate-950 animate-pulse">
+                          ⚡ Round {order.roundCount || 2} Add-on
+                        </span>
+                      )}
+                    </div>
                     {order.etaMinutes && (
                       <span className="flex items-center gap-1 font-bold text-emerald-400">
                         <Clock className="h-3.5 w-3.5" /> ETA: {order.etaMinutes}m
@@ -245,22 +252,59 @@ export default function KitchenPanel({
                     )}
                   </div>
 
-                  <div className="mt-3 space-y-1.5 border-y border-white/10 py-3">
-                    {order.items.map((it, idx) => (
-                      <div key={idx} className="flex items-center justify-between text-sm">
-                        <span className="font-semibold text-white">
-                          <span className="mr-2 inline-block rounded bg-orange-500/20 px-1.5 py-0.5 text-xs font-extrabold text-orange-400">
-                            {it.qty}×
-                          </span>
-                          {it.name}
+                  {/* Food Prep & Taste Preferences */}
+                  {(order.spiceLevel || order.prepType) && (
+                    <div className="mt-2.5 flex items-center gap-1.5 flex-wrap">
+                      {order.spiceLevel && (
+                        <span className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold ${
+                          order.spiceLevel === 'high' ? 'bg-red-500/30 text-red-300 border border-red-500/50' :
+                          order.spiceLevel === 'low' ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' :
+                          'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                        }`}>
+                          🌶️ {order.spiceLevel.toUpperCase()} SPICE
                         </span>
+                      )}
+                      {order.prepType === 'jain' && (
+                        <span className="rounded-md bg-emerald-600 px-2 py-0.5 text-[10px] font-extrabold text-white">
+                          🌿 PURE JAIN (NO ONION/GARLIC)
+                        </span>
+                      )}
+                      {order.prepType === 'diet' && (
+                        <span className="rounded-md bg-sky-600/30 text-sky-300 border border-sky-500/40 px-2 py-0.5 text-[10px] font-extrabold">
+                          🥗 LESS OIL / DIET
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="mt-3 space-y-2 border-y border-white/10 py-3">
+                    {order.items.map((it, idx) => (
+                      <div key={idx} className="flex flex-col text-sm border-b border-white/5 pb-1.5 last:border-b-0 last:pb-0">
+                        <div className="flex items-center justify-between">
+                          <span className="font-semibold text-white">
+                            <span className="mr-2 inline-block rounded bg-orange-500/20 px-1.5 py-0.5 text-xs font-extrabold text-orange-400">
+                              {it.qty}×
+                            </span>
+                            {it.name}
+                          </span>
+                          {it.isAddOn && (
+                            <span className="rounded bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-300">
+                              ✨ New (R{it.round || 2})
+                            </span>
+                          )}
+                        </div>
+                        {(it.note || it.prepType === 'jain') && (
+                          <span className="mt-0.5 text-[11px] text-amber-200/80 pl-6">
+                            ↳ {it.prepType === 'jain' ? '🌿 Jain' : ''} {it.note ? `• ${it.note}` : ''}
+                          </span>
+                        )}
                       </div>
                     ))}
                   </div>
 
                   {order.customerNote && (
-                    <div className="mt-2 rounded-lg bg-orange-500/15 px-2.5 py-1.5 text-xs text-orange-300">
-                      Note: {order.customerNote}
+                    <div className="mt-2.5 rounded-xl border border-orange-500/30 bg-orange-500/10 px-3 py-2 text-xs font-medium text-orange-200">
+                      📝 <strong className="text-orange-400 font-bold">Chef Note:</strong> {order.customerNote}
                     </div>
                   )}
                 </div>
@@ -328,11 +372,24 @@ export default function KitchenPanel({
                       </button>
                       <button
                         onClick={() => updateOrderStatus(order.id, 'delivered', 0)}
-                        className="flex items-center justify-center gap-1 rounded-full bg-white py-2 text-xs font-bold text-slate-950"
+                        className="flex items-center justify-center gap-1 rounded-full bg-white py-2 text-xs font-bold text-slate-950 hover:bg-slate-100"
                       >
                         <CheckCircle2 className="h-3.5 w-3.5" /> 4. Delivered
                       </button>
                     </div>
+
+                    {deleteOrder && (
+                      <button
+                        onClick={() => {
+                          if (window.confirm(`Reject / Cancel order ${order.id} for Table #${order.tableNumber}?`)) {
+                            deleteOrder(order.id);
+                          }
+                        }}
+                        className="w-full rounded-full border border-red-500/30 bg-red-500/10 py-1.5 text-[11px] font-bold text-red-400 hover:bg-red-500/20 transition-all"
+                      >
+                        ❌ Reject Fake / Cancel Order
+                      </button>
+                    )}
                   </div>
                 )}
 

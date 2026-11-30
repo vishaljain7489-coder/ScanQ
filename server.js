@@ -3,6 +3,7 @@ import cors from 'cors';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import https from 'https';
 import { fileURLToPath } from 'url';
 
 const SIGNING_SECRET = process.env.SCANQ_SECRET || 'scanq-secure-hmac-key-2026';
@@ -28,6 +29,11 @@ const PORT = process.env.PORT || 3001;
 
 app.use(cors());
 app.use(express.json());
+
+// Keep-alive ping endpoint (Prevents Render 15-minute sleep)
+app.get('/api/ping', (req, res) => {
+  res.json({ ok: true, status: 'alive', uptimeSeconds: Math.floor(process.uptime()), timestamp: Date.now() });
+});
 
 const DATA_DIR = path.join(__dirname, 'data');
 const STORE_FILE = path.join(DATA_DIR, 'saas-store.json');
@@ -683,7 +689,21 @@ app.post('/api/orders', (req, res) => {
   if (!isSubscriptionActive(tenant.subscription)) {
     return res.status(403).json({ error: 'Restaurant subscription is paused or expired. Please contact ScanQ.' });
   }
-  const { tableNumber, tableSig, items, paymentMethod, customerNote = '', utrNumber = '', customerLat, customerLng, sessionCode, sessionToken } = req.body;
+  const {
+    tableNumber,
+    tableSig,
+    items,
+    paymentMethod,
+    customerNote = '',
+    utrNumber = '',
+    customerLat,
+    customerLng,
+    sessionCode,
+    sessionToken,
+    spiceLevel = 'medium',
+    prepType = 'regular',
+    cookingNotes = ''
+  } = req.body;
   if (!tableNumber || !Array.isArray(items) || items.length === 0) {
     return res.status(400).json({ error: 'Table number and items are required' });
   }
@@ -730,46 +750,67 @@ app.post('/api/orders', (req, res) => {
     id: it.id,
     name: it.name,
     price: Number(it.price),
-    qty: Number(it.qty)
+    qty: Number(it.qty),
+    spiceLevel: it.spiceLevel || spiceLevel,
+    prepType: it.prepType || prepType,
+    note: it.note || '',
+    addedAt: new Date().toISOString()
   }));
 
-  const isOnlinePaid = paymentMethod === 'online';
+  // Smart Same-Table Merge: If active order exists for this table and is not yet delivered or paid
+  const activeOrder = tenant.orders.find(
+    (o) =>
+      o.tableNumber === Number(tableNumber) &&
+      o.paymentStatus !== 'paid' &&
+      o.orderStatus !== 'delivered'
+  );
 
-  // Smart Same-Table Merge: If family/group at same table orders from multiple phones (unpaid active order)
-  if (!isOnlinePaid) {
-    const existing = tenant.orders.find(
-      (o) =>
-        o.tableNumber === Number(tableNumber) &&
-        o.paymentStatus === 'pending' &&
-        o.orderStatus !== 'delivered'
-    );
-    if (existing) {
-      for (const newIt of normalizedItems) {
-        const match = existing.items.find((x) => x.id === newIt.id || x.name === newIt.name);
-        if (match) match.qty += newIt.qty;
-        else existing.items.push(newIt);
+  if (activeOrder) {
+    const nextRound = (activeOrder.roundCount || 1) + 1;
+    activeOrder.roundCount = nextRound;
+    activeOrder.hasAddOns = true;
+
+    for (const newIt of normalizedItems) {
+      const match = activeOrder.items.find(
+        (x) => x.id === newIt.id && x.spiceLevel === newIt.spiceLevel && x.prepType === newIt.prepType
+      );
+      if (match) {
+        match.qty += newIt.qty;
+        match.addonQty = (match.addonQty || 0) + newIt.qty;
+      } else {
+        activeOrder.items.push({
+          ...newIt,
+          isAddOn: true,
+          round: nextRound
+        });
       }
-      existing.subtotal = existing.items.reduce((sum, it) => sum + it.price * it.qty, 0);
-      existing.gstPercent = tenant.hotel.gstPercent || 0;
-      existing.gstAmount = Math.round((existing.subtotal * existing.gstPercent) / 100);
-      existing.total = existing.subtotal + existing.gstAmount;
-      if (customerNote.trim()) {
-        existing.customerNote = existing.customerNote
-          ? `${existing.customerNote} | ${customerNote.trim()}`
-          : customerNote.trim();
-      }
-      existing.updatedAt = new Date().toISOString();
-      // Single-use token rotation: retire old code immediately
-      const nextSessionCode = rotateTableSession(tenant, Number(tableNumber));
-      saveStore();
-      broadcast(tenant.slug, 'order_created', existing);
-      return res.status(200).json({ ...existing, nextSessionCode });
     }
+
+    activeOrder.subtotal = activeOrder.items.reduce((sum, it) => sum + it.price * it.qty, 0);
+    activeOrder.gstPercent = tenant.hotel.gstPercent || 0;
+    activeOrder.gstAmount = Math.round((activeOrder.subtotal * activeOrder.gstPercent) / 100);
+    activeOrder.total = activeOrder.subtotal + activeOrder.gstAmount;
+
+    const noteAdd = customerNote.trim() || cookingNotes.trim();
+    if (noteAdd) {
+      activeOrder.customerNote = activeOrder.customerNote
+        ? `${activeOrder.customerNote} | [Round ${nextRound} Add-on: ${noteAdd}]`
+        : `[Round ${nextRound} Add-on: ${noteAdd}]`;
+    }
+
+    activeOrder.updatedAt = new Date().toISOString();
+    // Rotate session code for safety on re-order
+    const nextSessionCode = rotateTableSession(tenant, Number(tableNumber));
+    saveStore();
+    broadcast(tenant.slug, 'order_updated', { ...activeOrder, isAddOn: true, tableNumber: Number(tableNumber) });
+    return res.status(200).json({ ...activeOrder, merged: true, nextSessionCode });
   }
 
   const subtotal = normalizedItems.reduce((sum, it) => sum + it.price * it.qty, 0);
   const gstAmount = Math.round((subtotal * (tenant.hotel.gstPercent || 0)) / 100);
   const total = subtotal + gstAmount;
+
+  const fullNote = [customerNote.trim(), cookingNotes.trim()].filter(Boolean).join(' | ');
 
   const order = {
     id: `SQ-${String(tenant.orders.length + 101)}`,
@@ -785,7 +826,10 @@ app.post('/api/orders', (req, res) => {
     billGenerated: false,
     orderStatus: 'placed',
     etaMinutes: null,
-    customerNote: customerNote.trim(),
+    spiceLevel,
+    prepType,
+    customerNote: fullNote,
+    roundCount: 1,
     createdAt: new Date().toISOString(),
     paidAt: null
   };
@@ -962,4 +1006,14 @@ if (fs.existsSync(distDir)) {
 
 app.listen(PORT, () => {
   console.log(`ScanQ SaaS Server running on http://localhost:${PORT}`);
+
+  // Render 15-minute inactivity preventer: Self-ping every 8 minutes
+  const targetHost = process.env.RENDER_EXTERNAL_URL || 'https://scanq-g4n8.onrender.com';
+  if (targetHost && targetHost.startsWith('https://')) {
+    setInterval(() => {
+      https.get(`${targetHost}/api/ping`, (res) => {
+        // Self-ping success to stay awake
+      }).on('error', () => {});
+    }, 8 * 60 * 1000); // every 8 minutes
+  }
 });
