@@ -480,11 +480,14 @@ app.post('/api/table/request-access', (req, res) => {
       guestName: current.guestName || guestName,
       sessionToken: current.token,
       sessionCode: current.code,
-      distanceMeters: distMeters
+      distanceMeters: current.distanceMeters ?? distMeters,
+      gpsVerifiedOnApprove: Boolean(current.gpsVerifiedOnApprove),
+      codeVerified: Boolean(current.codeVerified),
+      passcode: current.gpsVerifiedOnApprove ? current.passcode : undefined
     });
   }
 
-  // 3. If Table Lock (Admin Approval) is turned OFF -> grant table immediately after GPS pass
+  // 3. If Table Lock (Admin Approval) is turned OFF -> grant approval & require manual random code check
   if (tenant.hotel.tableLockEnabled === false) {
     const hasActiveOrders = tenant.orders?.some(
       (o) => o.tableNumber === table && o.paymentStatus !== 'paid' && o.orderStatus !== 'delivered'
@@ -496,15 +499,19 @@ app.post('/api/table/request-access', (req, res) => {
     }
     const sessionToken = existingToken || 'SQ-SES-' + crypto.randomBytes(8).toString('hex').toUpperCase();
     const sessionCode = 'SQ-' + Math.floor(1000 + Math.random() * 9000);
+    const passcode = String(Math.floor(1000 + Math.random() * 9000));
     tenant.tableSessions[table] = {
       token: sessionToken,
       code: sessionCode,
+      passcode,
       guestName: String(guestName).trim() || 'Guest',
       status: 'occupied',
       latitude: latitude ?? null,
       longitude: longitude ?? null,
       distanceMeters: distMeters,
       gpsVerified: true,
+      gpsVerifiedOnApprove: true,
+      codeVerified: false,
       claimedAt: new Date().toISOString()
     };
     saveStore();
@@ -515,7 +522,10 @@ app.post('/api/table/request-access', (req, res) => {
       guestName: tenant.tableSessions[table].guestName,
       sessionToken,
       sessionCode,
-      distanceMeters: distMeters
+      distanceMeters: distMeters,
+      gpsVerifiedOnApprove: true,
+      codeVerified: false,
+      passcode
     });
   }
 
@@ -537,7 +547,10 @@ app.post('/api/table/request-access', (req, res) => {
         guestName: current.guestName || existingApproval.guestName,
         sessionToken: current.token,
         sessionCode: current.code,
-        distanceMeters: distMeters
+        distanceMeters: current.distanceMeters ?? distMeters,
+        gpsVerifiedOnApprove: Boolean(current.gpsVerifiedOnApprove),
+        codeVerified: Boolean(current.codeVerified),
+        passcode: current.gpsVerifiedOnApprove ? current.passcode : undefined
       });
     }
     if (existingApproval.status === 'pending') {
@@ -599,7 +612,11 @@ app.get('/api/table/access-status', (req, res) => {
       tableNumber: table,
       sessionToken: session.token,
       sessionCode: session.code,
-      guestName: session.guestName
+      guestName: session.guestName,
+      gpsVerifiedOnApprove: Boolean(session.gpsVerifiedOnApprove),
+      codeVerified: Boolean(session.codeVerified),
+      passcode: session.gpsVerifiedOnApprove ? session.passcode : undefined,
+      distanceMeters: session.distanceMeters ?? null
     });
   }
   if (approval && (!token || approval.token === token)) {
@@ -613,7 +630,7 @@ app.get('/api/table/access-status', (req, res) => {
   return res.json({ status: 'none', tableNumber: table });
 });
 
-// Admin: Approve Table QR Scan (Opens Menu for Guest) or Manually Unlock Table
+// Admin: Approve Table QR Scan -> triggers customer post-approve GPS tracking & random code generation
 app.post('/api/table/:tableNumber/approve', (req, res) => {
   const tenant = getTenant(req);
   const table = Number(req.params.tableNumber);
@@ -623,21 +640,27 @@ app.post('/api/table/:tableNumber/approve', (req, res) => {
   const approval = tenant.tableApprovals[table];
   const sessionToken = approval?.token || 'SQ-SES-' + crypto.randomBytes(8).toString('hex').toUpperCase();
   const sessionCode = 'SQ-' + Math.floor(1000 + Math.random() * 9000);
+  const passcode = String(Math.floor(1000 + Math.random() * 9000));
   const guestName = approval?.guestName || req.body?.guestName || 'Guest';
+  const gfEnabled = tenant.hotel.geoFence?.enabled !== false;
 
   if (approval) {
     approval.status = 'approved';
+    approval.passcode = passcode;
     approval.decidedAt = new Date().toISOString();
   }
   tenant.tableSessions[table] = {
     token: sessionToken,
     code: sessionCode,
+    passcode,
     guestName,
     status: 'occupied',
     latitude: approval?.latitude ?? null,
     longitude: approval?.longitude ?? null,
     distanceMeters: approval?.distanceMeters ?? null,
     gpsVerified: true,
+    gpsVerifiedOnApprove: !gfEnabled, // Require live post-approve GPS track when geofence enabled
+    codeVerified: false,
     claimedAt: new Date().toISOString()
   };
 
@@ -646,9 +669,116 @@ app.post('/api/table/:tableNumber/approve', (req, res) => {
     tableNumber: table,
     status: 'approved',
     sessionToken,
-    guestName
+    guestName,
+    passcode
   });
-  res.json({ ok: true, status: 'approved', tableNumber: table, sessionToken });
+  res.json({ ok: true, status: 'approved', tableNumber: table, sessionToken, passcode });
+});
+
+// Post-Approve Live GPS Track -> Verifies inside Map Circle and issues Random Code Box on Screen
+app.post('/api/table/confirm-gps-and-code', (req, res) => {
+  const tenant = getTenant(req);
+  const { tableNumber, sessionToken, latitude, longitude, accuracy } = req.body || {};
+  const table = Number(tableNumber);
+  if (!table) return res.status(400).json({ error: 'Table number required' });
+
+  tenant.tableSessions = tenant.tableSessions || {};
+  tenant.tableApprovals = tenant.tableApprovals || {};
+  const session = tenant.tableSessions[table];
+  if (!session || session.status !== 'occupied' || (sessionToken && session.token !== String(sessionToken).trim())) {
+    return res.status(403).json({ error: 'Table approval expired or not found.' });
+  }
+
+  const gf = tenant.hotel.geoFence;
+  let distMeters = null;
+  if (gf?.enabled) {
+    if (latitude == null || longitude == null) {
+      return res.status(403).json({
+        gpsRequired: true,
+        error: 'GPS Location is required after approval to generate your ordering code.'
+      });
+    }
+    if (gf.lat != null && gf.lng != null) {
+      distMeters = Math.round(distanceMeters(Number(gf.lat), Number(gf.lng), Number(latitude), Number(longitude)));
+      const maxRadius = Number(gf.radiusMeters) || 100;
+      if (distMeters > maxRadius) {
+        recordOutsideAttempt(tenant, {
+          tableNumber: table,
+          guestName: session.guestName || 'Guest',
+          latitude,
+          longitude,
+          accuracy,
+          distanceMeters: distMeters,
+          allowedRadius: maxRadius,
+          action: 'Post-Approve GPS Fail',
+          req
+        });
+        return res.status(403).json({
+          outsideFence: true,
+          distanceMeters: distMeters,
+          allowedRadius: maxRadius,
+          error: `GPS Check Failed: You are ${distMeters}m away (Allowed: ${maxRadius}m).`
+        });
+      }
+    }
+  }
+
+  session.latitude = latitude ?? session.latitude;
+  session.longitude = longitude ?? session.longitude;
+  session.distanceMeters = distMeters;
+  session.gpsVerified = true;
+  session.gpsVerifiedOnApprove = true;
+  if (!session.passcode) {
+    session.passcode = String(Math.floor(1000 + Math.random() * 9000));
+  }
+  if (tenant.tableApprovals[table]) {
+    tenant.tableApprovals[table].latitude = session.latitude;
+    tenant.tableApprovals[table].longitude = session.longitude;
+    tenant.tableApprovals[table].distanceMeters = distMeters;
+    tenant.tableApprovals[table].passcode = session.passcode;
+  }
+
+  saveStore();
+  broadcast(tenant.slug, 'table_gps_verified', {
+    tableNumber: table,
+    distanceMeters: distMeters,
+    latitude: session.latitude,
+    longitude: session.longitude
+  });
+  res.json({
+    ok: true,
+    tableNumber: table,
+    passcode: session.passcode,
+    distanceMeters: distMeters,
+    latitude: session.latitude,
+    longitude: session.longitude,
+    codeVerified: Boolean(session.codeVerified)
+  });
+});
+
+// Verify Manual 4-Digit Code Entered by Customer Hand -> Unlocks Ordering!
+app.post('/api/table/verify-code', (req, res) => {
+  const tenant = getTenant(req);
+  const { tableNumber, sessionToken, code } = req.body || {};
+  const table = Number(tableNumber);
+  if (!table) return res.status(400).json({ error: 'Table number required' });
+
+  const session = tenant.tableSessions?.[table];
+  if (!session || session.status !== 'occupied' || (sessionToken && session.token !== String(sessionToken).trim())) {
+    return res.status(403).json({ error: 'Table session not approved. Please rescan QR.' });
+  }
+  if (tenant.hotel.geoFence?.enabled && !session.gpsVerifiedOnApprove) {
+    return res.status(403).json({ error: 'GPS verification pending. Please verify GPS first.' });
+  }
+  if (!code || String(code).trim() !== String(session.passcode || '').trim()) {
+    return res.status(403).json({ error: 'Wrong 4-Digit Code! Please type the exact code shown in the box.' });
+  }
+
+  session.codeVerified = true;
+  session.verifiedAt = new Date().toISOString();
+  saveStore();
+  broadcast(tenant.slug, 'table_code_verified', { tableNumber: table });
+  res.json({ ok: true, codeVerified: true, tableNumber: table });
 });
 
 // Admin: Deny Table QR Scan (Blocks Website Opening for Guest)
@@ -1081,7 +1211,7 @@ app.post('/api/orders', (req, res) => {
   tenant.tableSessions = tenant.tableSessions || {};
   let activeSession = tenant.tableSessions[Number(tableNumber)];
 
-  // 2. Table Lock (Admin Scan Approval) Check
+  // 2. Table Lock & Random Code Verification Check
   if (tenant.hotel.tableLockEnabled !== false) {
     if (!activeSession || activeSession.status !== 'occupied') {
       return res.status(403).json({
@@ -1094,32 +1224,37 @@ app.post('/api/orders', (req, res) => {
         error: `Table #${tableNumber} is currently locked to "${activeSession.guestName || 'Guest'}". Please verify with staff.`
       });
     }
+    if (!activeSession.codeVerified) {
+      return res.status(403).json({
+        requiresCodeVerification: true,
+        error: 'Please enter the 4-digit generated verification code first to place your order.'
+      });
+    }
   } else {
     if (!activeSession || activeSession.status !== 'occupied') {
-      const nextCode = 'SQ-' + Math.floor(1000 + Math.random() * 9000);
-      const nextToken = sessionToken || 'SQ-SES-' + crypto.randomBytes(8).toString('hex').toUpperCase();
-      activeSession = {
-        token: nextToken,
-        code: nextCode,
-        guestName: 'Guest',
-        status: 'occupied',
-        claimedAt: new Date().toISOString()
-      };
-      tenant.tableSessions[Number(tableNumber)] = activeSession;
-    } else {
-      const tableHasActiveOrders = tenant.orders?.some(
-        (o) => o.tableNumber === Number(tableNumber) && o.paymentStatus !== 'paid' && o.orderStatus !== 'delivered'
-      );
-      if (
-        tableHasActiveOrders &&
-        activeSession.token &&
-        sessionToken &&
-        String(activeSession.token).trim() !== String(sessionToken).trim()
-      ) {
-        return res.status(409).json({
-          error: `Table #${tableNumber} is currently occupied by "${activeSession.guestName || 'Guest'}". Please verify at the counter.`
-        });
-      }
+      return res.status(403).json({
+        requiresCodeVerification: true,
+        error: 'Please complete GPS check & enter the 4-digit verification code first.'
+      });
+    }
+    if (!activeSession.codeVerified) {
+      return res.status(403).json({
+        requiresCodeVerification: true,
+        error: 'Please enter the 4-digit generated verification code first to place your order.'
+      });
+    }
+    const tableHasActiveOrders = tenant.orders?.some(
+      (o) => o.tableNumber === Number(tableNumber) && o.paymentStatus !== 'paid' && o.orderStatus !== 'delivered'
+    );
+    if (
+      tableHasActiveOrders &&
+      activeSession.token &&
+      sessionToken &&
+      String(activeSession.token).trim() !== String(sessionToken).trim()
+    ) {
+      return res.status(409).json({
+        error: `Table #${tableNumber} is currently occupied by "${activeSession.guestName || 'Guest'}". Please verify at the counter.`
+      });
     }
   }
 

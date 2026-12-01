@@ -342,6 +342,19 @@ export default function AdminPanel({
                     <p className="mt-0.5 text-[11px] font-semibold text-slate-600">
                       Guest: <strong>{req.guestName || 'Guest'}</strong> • {req.deviceLabel || 'Mobile'} • ⏰ {req.timeIST} ({req.dateIST})
                     </p>
+                    {req.latitude != null && req.longitude != null && (
+                      <p className="mt-0.5 text-[10px] font-mono text-slate-500">
+                        GPS: {Number(req.latitude).toFixed(5)}, {Number(req.longitude).toFixed(5)}{' '}
+                        <a
+                          href={`https://www.google.com/maps?q=${req.latitude},${req.longitude}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-sans font-bold text-orange-600 hover:underline"
+                        >
+                          🗺️ View Map
+                        </a>
+                      </p>
+                    )}
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
@@ -350,7 +363,7 @@ export default function AdminPanel({
                     onClick={() => approveTableAccess && approveTableAccess(req.tableNumber)}
                     className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-500 active:scale-95 transition"
                   >
-                    ✅ Approve (Open Menu)
+                    ✅ Approve &amp; Track GPS
                   </button>
                   <button
                     type="button"
@@ -569,9 +582,27 @@ export default function AdminPanel({
                         )}
 
                         {isOccupied && (
-                          <div className="mt-2.5 flex items-center gap-1.5 rounded-xl bg-orange-100/80 px-2.5 py-1 text-[11px] font-extrabold text-orange-950">
-                            <span>👤</span>
-                            <span>Seated: <strong>{sessionInfo?.guestName || 'Guest'}</strong></span>
+                          <div className="mt-2.5 space-y-1.5">
+                            <div className="flex items-center gap-1.5 rounded-xl bg-orange-100/80 px-2.5 py-1 text-[11px] font-extrabold text-orange-950">
+                              <span>👤</span>
+                              <span>Seated: <strong>{sessionInfo?.guestName || 'Guest'}</strong></span>
+                            </div>
+                            {sessionInfo?.passcode && (
+                              <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[10px]">
+                                <span className="font-bold text-slate-700">
+                                  🔑 Code: <strong className="font-mono text-xs text-slate-900">{sessionInfo.passcode}</strong>
+                                </span>
+                                <span
+                                  className={`rounded-full px-2 py-0.5 text-[9px] font-black ${
+                                    sessionInfo.codeVerified
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : 'bg-amber-100 text-amber-800'
+                                  }`}
+                                >
+                                  {sessionInfo.codeVerified ? '✅ Verified' : '⏳ Entering'}
+                                </span>
+                              </div>
+                            )}
                           </div>
                         )}
                       </div>

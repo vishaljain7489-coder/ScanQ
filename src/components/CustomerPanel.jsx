@@ -72,6 +72,8 @@ export default function CustomerPanel({
   navigate,
   placeOrder,
   requestTableAccess,
+  confirmGpsAndCode,
+  verifyTableCode,
   logOutsideAttempt,
   sendServiceRequest,
   submitFeedback,
@@ -146,11 +148,19 @@ export default function CustomerPanel({
   });
   const [accessStatus, setAccessStatus] = useState('checking'); // 'checking' | 'approved' | 'pending' | 'denied'
   const [accessError, setAccessError] = useState('');
+  const [gpsTrackedAfterApprove, setGpsTrackedAfterApprove] = useState(false);
+  const [trackingPostApproveGps, setTrackingPostApproveGps] = useState(false);
+  const [generatedPasscode, setGeneratedPasscode] = useState('');
+  const [codeVerified, setCodeVerified] = useState(false);
+  const [codeInput, setCodeInput] = useState('');
+  const [codeError, setCodeError] = useState('');
+  const [verifyingCode, setVerifyingCode] = useState(false);
   const [cartError, setCartError] = useState('');
   const [requestingAccess, setRequestingAccess] = useState(false);
   const coordsRef = React.useRef(null);
   const outsideLoggedRef = React.useRef(false);
   const accessRequestedRef = React.useRef(false);
+  const postGpsTriggeredRef = React.useRef(false);
 
   const evaluatePosition = React.useCallback(
     (pos, gf) => {
@@ -300,6 +310,9 @@ export default function CustomerPanel({
           localStorage.setItem(`resto_guest_${slug}_${tableNumber}`, res.guestName);
           setGuestName(res.guestName);
         }
+        if (res?.gpsVerifiedOnApprove) setGpsTrackedAfterApprove(true);
+        if (res?.passcode) setGeneratedPasscode(res.passcode);
+        if (res?.codeVerified) setCodeVerified(true);
         setAccessStatus(res?.status || 'approved');
       } catch (err) {
         if (err.data?.outsideFence) {
@@ -353,6 +366,9 @@ export default function CustomerPanel({
           const data = await res.json();
           if (data.status === 'approved') {
             setAccessStatus('approved');
+            if (data.gpsVerifiedOnApprove) setGpsTrackedAfterApprove(true);
+            if (data.passcode) setGeneratedPasscode(data.passcode);
+            if (data.codeVerified) setCodeVerified(true);
             playChime('success');
           } else if (data.status === 'denied') {
             setAccessStatus('denied');
@@ -406,7 +422,12 @@ export default function CustomerPanel({
     } else if (type === 'table_released' && payload?.tableNumber === tableNumber) {
       localStorage.removeItem(`resto_session_${slug}_${tableNumber}`);
       setSessionToken('');
+      setGpsTrackedAfterApprove(false);
+      setGeneratedPasscode('');
+      setCodeVerified(false);
+      setCodeInput('');
       accessRequestedRef.current = false;
+      postGpsTriggeredRef.current = false;
       if (payload?.blocked) {
         setAccessStatus('denied');
       } else {
@@ -422,12 +443,80 @@ export default function CustomerPanel({
     const app = state.tableApprovals?.[tableNumber];
     if (ses?.status === 'occupied' && sessionToken && ses?.token === sessionToken) {
       setAccessStatus('approved');
+      if (ses.gpsVerifiedOnApprove) setGpsTrackedAfterApprove(true);
+      if (ses.gpsVerifiedOnApprove && ses.passcode) setGeneratedPasscode(ses.passcode);
+      if (ses.codeVerified) setCodeVerified(true);
     } else if (app && (!sessionToken || app.token === sessionToken)) {
       if (app.status === 'approved') setAccessStatus('approved');
       else if (app.status === 'denied') setAccessStatus('denied');
       else if (app.status === 'pending') setAccessStatus('pending');
     }
   }, [state, tableNumber, sessionToken]);
+
+  // Step 2 -> Step 3: When Admin approves, immediately track live GPS & generate Random Code Box
+  const runPostApproveGpsTrack = React.useCallback(async () => {
+    if (!confirmGpsAndCode || !sessionToken) return;
+    setTrackingPostApproveGps(true);
+    setCodeError('');
+    try {
+      let lat = coordsRef.current?.lat ?? null;
+      let lng = coordsRef.current?.lng ?? null;
+      let accuracy = coordsRef.current?.accuracy ?? null;
+
+      if (state?.hotel?.geoFence?.enabled !== false && typeof navigator !== 'undefined' && navigator.geolocation) {
+        try {
+          const fix = await captureAccurateGPS(3500);
+          lat = fix.lat;
+          lng = fix.lng;
+          accuracy = fix.accuracy;
+          coordsRef.current = { lat, lng, accuracy };
+        } catch {
+          // Keep existing verified fix if fresh watch timed out briefly indoors
+        }
+      }
+
+      const res = await confirmGpsAndCode({
+        tableNumber,
+        sessionToken,
+        latitude: lat,
+        longitude: lng,
+        accuracy
+      });
+      if (res?.distanceMeters != null) {
+        setGeoCheck((g) => ({ ...g, distance: res.distanceMeters }));
+      }
+      if (res?.passcode) {
+        setGeneratedPasscode(res.passcode);
+      }
+      if (res?.codeVerified) {
+        setCodeVerified(true);
+      }
+      setGpsTrackedAfterApprove(true);
+    } catch (err) {
+      if (err.data?.outsideFence) {
+        setGeoCheck({
+          status: 'blocked',
+          distance: err.data.distanceMeters,
+          allowed: err.data.allowedRadius || 100,
+          zone: 'out',
+          message: err.message
+        });
+      } else if (err.data?.gpsRequired) {
+        setGeoCheck((g) => ({ ...g, status: 'permission_denied', message: err.message }));
+      } else {
+        setCodeError(err.message);
+      }
+    } finally {
+      setTrackingPostApproveGps(false);
+    }
+  }, [confirmGpsAndCode, sessionToken, tableNumber, state?.hotel?.geoFence?.enabled]);
+
+  React.useEffect(() => {
+    if (accessStatus === 'approved' && !gpsTrackedAfterApprove && !postGpsTriggeredRef.current && sessionToken) {
+      postGpsTriggeredRef.current = true;
+      runPostApproveGpsTrack();
+    }
+  }, [accessStatus, gpsTrackedAfterApprove, sessionToken, runPostApproveGpsTrack]);
 
   React.useEffect(() => {
     if (!toast) return;
@@ -598,6 +687,9 @@ export default function CustomerPanel({
       } else if (e.data?.tableLocked) {
         setCartOpen(false);
         setAccessStatus('pending');
+      } else if (e.data?.requiresCodeVerification) {
+        setCartOpen(false);
+        setCodeVerified(false);
       }
       setCartError(e.message || 'Could not place order. Please try again.');
       setToast({ title: 'Error', message: e.message, tone: 'red' });
@@ -819,6 +911,101 @@ export default function CustomerPanel({
             {requestingAccess ? 'Sending...' : 'Notify Counter Again 🔔'}
           </button>
         </div>
+      </div>
+    );
+  }
+
+  if (accessStatus === 'approved' && !gpsTrackedAfterApprove) {
+    return (
+      <div className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center bg-[#141414] px-6 text-center text-white">
+        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-500/20 text-3xl animate-pulse">📡</div>
+        <h1 className="mt-4 text-xl font-extrabold text-emerald-400">Approved! Tracking Live GPS...</h1>
+        <p className="mt-1 text-sm font-bold text-white">{hotel.name} • Table #{tableNumber}</p>
+        <p className="mt-2 text-xs text-slate-300 leading-relaxed max-w-xs">
+          {trackingPostApproveGps
+            ? 'GPS track ho raha hai — verify hote hi screen par random code generate ho jayega...'
+            : codeError || 'Tap below to verify GPS and generate your ordering code.'}
+        </p>
+        <button
+          onClick={runPostApproveGpsTrack}
+          disabled={trackingPostApproveGps}
+          className="mt-6 rounded-full bg-orange-500 px-6 py-2.5 text-xs font-extrabold text-white hover:bg-orange-600 disabled:opacity-50"
+        >
+          {trackingPostApproveGps ? 'Tracking GPS...' : 'Track GPS & Generate Code 📍'}
+        </button>
+      </div>
+    );
+  }
+
+  if (accessStatus === 'approved' && gpsTrackedAfterApprove && !codeVerified) {
+    return (
+      <div className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center bg-[#141414] px-6 text-center text-white">
+        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-500/20 text-3xl">🎯</div>
+        <h1 className="mt-4 text-xl font-extrabold text-emerald-400">GPS Tracked &amp; Approved!</h1>
+        <p className="mt-1 text-sm font-bold text-white">{hotel.name} • Table #{tableNumber}</p>
+        {geoCheck.distance != null && (
+          <span className="mt-2 rounded-full bg-emerald-500/20 border border-emerald-500/40 px-3 py-1 text-[11px] font-bold text-emerald-300">
+            📍 Live GPS Tracked ({geoCheck.distance}m inside restaurant)
+          </span>
+        )}
+
+        {/* Random Code Box Generated Right on Screen After GPS Tracking */}
+        <div className="mt-5 w-full max-w-xs rounded-3xl border-2 border-orange-500/60 bg-white/10 p-4 shadow-xl">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-orange-300">
+            🎲 Random Verification Code
+          </p>
+          <div className="mt-2 rounded-2xl bg-black/50 py-3 px-4 font-mono text-3xl font-black tracking-[0.45em] text-orange-400 border border-white/10">
+            {generatedPasscode || '----'}
+          </div>
+          <p className="mt-2 text-[11px] text-slate-300">
+            👆 Upar box me dikh raha 4-digit code apne haath se neeche box me fill karein:
+          </p>
+        </div>
+
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (codeInput.trim().length < 4 || verifyingCode) return;
+            setVerifyingCode(true);
+            setCodeError('');
+            try {
+              await verifyTableCode({
+                tableNumber,
+                sessionToken,
+                code: codeInput.trim()
+              });
+              setCodeVerified(true);
+              playChime('success');
+            } catch (err) {
+              setCodeError(err.message || 'Wrong code!');
+            } finally {
+              setVerifyingCode(false);
+            }
+          }}
+          className="mt-4 w-full max-w-xs space-y-3"
+        >
+          <input
+            type="tel"
+            maxLength={4}
+            inputMode="numeric"
+            value={codeInput}
+            onChange={(e) => setCodeInput(e.target.value.replace(/\D/g, ''))}
+            placeholder="Enter 4-Digit Code"
+            className="w-full rounded-2xl border border-orange-500/40 bg-white px-4 py-3 text-center font-mono text-xl font-black tracking-[0.4em] text-slate-900 placeholder-slate-400 focus:border-orange-500 focus:outline-none"
+          />
+          {codeError && (
+            <p className="rounded-xl bg-red-500/20 border border-red-500/40 px-3 py-2 text-xs font-bold text-red-300">
+              ❌ {codeError}
+            </p>
+          )}
+          <button
+            type="submit"
+            disabled={verifyingCode || codeInput.trim().length < 4}
+            className="w-full rounded-full bg-orange-500 py-3 text-xs font-extrabold text-white shadow-lg hover:bg-orange-600 disabled:opacity-50"
+          >
+            {verifyingCode ? 'Verifying Code...' : '✅ Verify Code & Open Menu →'}
+          </button>
+        </form>
       </div>
     );
   }

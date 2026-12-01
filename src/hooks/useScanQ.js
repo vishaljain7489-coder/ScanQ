@@ -422,10 +422,10 @@ export function useScanQ(onEventCallback, slug = 'royal-spice') {
         .join('|');
       const reqSig = (freshState.serviceRequests || []).filter((r) => r.status === 'pending').length;
       const appSig = Object.values(freshState.tableApprovals || {})
-        .map((a) => `${a.tableNumber}:${a.status}:${a.requestId}`)
+        .map((a) => `${a.tableNumber}:${a.status}:${a.requestId}:${a.passcode || ''}:${a.distanceMeters ?? ''}`)
         .join('|');
       const sesSig = Object.entries(freshState.tableSessions || {})
-        .map(([k, v]) => `${k}:${v?.status}:${v?.token || ''}`)
+        .map(([k, v]) => `${k}:${v?.status}:${v?.token || ''}:${v?.gpsVerifiedOnApprove}:${v?.codeVerified}:${v?.passcode || ''}`)
         .join('|');
       const gf = freshState.hotel?.geoFence || {};
       const geoSig = `${gf.enabled}:${gf.lat}:${gf.lng}:${gf.radiusMeters}:${freshState.hotel?.tableLockEnabled}`;
@@ -575,6 +575,8 @@ export function useScanQ(onEventCallback, slug = 'royal-spice') {
     confirmPayment: (id) => api(`/api/orders/${id}/confirm-payment`, 'POST'),
     confirmTablePayments: (tableNumber) => api(`/api/orders/table/${tableNumber}/confirm-all`, 'POST'),
     requestTableAccess: (payload) => api('/api/table/request-access', 'POST', payload),
+    confirmGpsAndCode: (payload) => api('/api/table/confirm-gps-and-code', 'POST', payload),
+    verifyTableCode: (payload) => api('/api/table/verify-code', 'POST', payload),
     approveTableAccess: (tableNumber) => api(`/api/table/${tableNumber}/approve`, 'POST'),
     denyTableAccess: (tableNumber) => api(`/api/table/${tableNumber}/deny`, 'POST'),
     releaseTable: (tableNumber) => api(`/api/table/${tableNumber}/release`, 'POST'),

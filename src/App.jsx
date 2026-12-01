@@ -91,6 +91,8 @@ export default function App() {
         navigate={navigate}
         placeOrder={scanq.placeOrder}
         requestTableAccess={scanq.requestTableAccess}
+        confirmGpsAndCode={scanq.confirmGpsAndCode}
+        verifyTableCode={scanq.verifyTableCode}
         logOutsideAttempt={scanq.logOutsideAttempt}
         sendServiceRequest={scanq.sendServiceRequest}
         submitFeedback={scanq.submitFeedback}
