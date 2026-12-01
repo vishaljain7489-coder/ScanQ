@@ -136,6 +136,7 @@ export default function App() {
         addMenuItem={scanq.addMenuItem}
         updateMenuItem={scanq.updateMenuItem}
         deleteMenuItem={scanq.deleteMenuItem}
+        seedDefaultMenu={scanq.seedDefaultMenu}
         approveTableAccess={scanq.approveTableAccess}
         denyTableAccess={scanq.denyTableAccess}
         releaseTable={scanq.releaseTable}

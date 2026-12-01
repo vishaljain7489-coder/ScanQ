@@ -161,23 +161,31 @@ export default function CustomerPanel({
   const [cartError, setCartError] = useState('');
   const [requestingAccess, setRequestingAccess] = useState(false);
   const coordsRef = React.useRef(null);
+  const guestNameRef = React.useRef(guestName);
+  guestNameRef.current = guestName;
   const outsideLoggedRef = React.useRef(false);
   const accessRequestedRef = React.useRef(false);
   const postGpsTriggeredRef = React.useRef(false);
 
+  const gfEnabled = state?.hotel?.geoFence?.enabled !== false;
+  const gfLat = state?.hotel?.geoFence?.lat ?? null;
+  const gfLng = state?.hotel?.geoFence?.lng ?? null;
+  const gfRadius = Number(state?.hotel?.geoFence?.radiusMeters) || 100;
+
   const evaluatePosition = React.useCallback(
-    (pos, gf) => {
+    (pos) => {
       if (pos?.coords) {
         coordsRef.current = {
           lat: pos.coords.latitude,
           lng: pos.coords.longitude,
-          accuracy: Math.round(pos.coords.accuracy || 25)
+          accuracy: Math.round(pos.coords.accuracy || 25),
+          capturedAt: Date.now()
         };
       }
-      const allowed = Number(gf?.radiusMeters) || 100;
-      if (gf?.lat != null && gf?.lng != null && coordsRef.current) {
+      const allowed = gfRadius;
+      if (gfLat != null && gfLng != null && coordsRef.current) {
         const dist = Math.round(
-          calcDistanceMeters(gf.lat, gf.lng, coordsRef.current.lat, coordsRef.current.lng)
+          calcDistanceMeters(gfLat, gfLng, coordsRef.current.lat, coordsRef.current.lng)
         );
         if (dist > allowed) {
           setGeoCheck({
@@ -191,7 +199,7 @@ export default function CustomerPanel({
             outsideLoggedRef.current = true;
             logOutsideAttempt({
               tableNumber,
-              guestName: guestName || 'Guest',
+              guestName: guestNameRef.current || 'Guest',
               latitude: coordsRef.current.lat,
               longitude: coordsRef.current.lng,
               accuracy: coordsRef.current.accuracy,
@@ -208,13 +216,12 @@ export default function CustomerPanel({
         setGeoCheck({ status: 'ok', message: '', subMessage: '', distance: null, allowed, zone: 'green' });
       }
     },
-    [tableNumber, guestName, logOutsideAttempt]
+    [tableNumber, gfLat, gfLng, gfRadius, logOutsideAttempt]
   );
 
   const checkGeoFence = React.useCallback(() => {
-    const gf = state?.hotel?.geoFence;
-    if (gf && gf.enabled === false) {
-      setGeoCheck({ status: 'ok', message: '', subMessage: '', distance: null, zone: 'green', allowed: Number(gf.radiusMeters) || 100 });
+    if (!gfEnabled) {
+      setGeoCheck({ status: 'ok', message: '', subMessage: '', distance: null, zone: 'green', allowed: gfRadius });
       return;
     }
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
@@ -223,7 +230,7 @@ export default function CustomerPanel({
         message: 'GPS is not supported or blocked on this browser. Please allow Location to order.',
         distance: null,
         zone: 'out',
-        allowed: Number(gf?.radiusMeters) || 100
+        allowed: gfRadius
       });
       return;
     }
@@ -237,18 +244,17 @@ export default function CustomerPanel({
             subMessage: 'Please tap "Allow" if your browser asks for Location Permission 📍',
             distance: null,
             zone: 'green',
-            allowed: Number(gf?.radiusMeters) || 100
+            allowed: gfRadius
           }
     );
 
     captureAccurateGPS(4000, (partialFix) => {
-      evaluatePosition(
-        { coords: { latitude: partialFix.lat, longitude: partialFix.lng, accuracy: partialFix.accuracy } },
-        gf
-      );
+      evaluatePosition({
+        coords: { latitude: partialFix.lat, longitude: partialFix.lng, accuracy: partialFix.accuracy }
+      });
     })
       .then((fix) => {
-        evaluatePosition({ coords: { latitude: fix.lat, longitude: fix.lng, accuracy: fix.accuracy } }, gf);
+        evaluatePosition({ coords: { latitude: fix.lat, longitude: fix.lng, accuracy: fix.accuracy } });
       })
       .catch((err) => {
         const msg = String(err?.message || '').toLowerCase();
@@ -256,7 +262,7 @@ export default function CustomerPanel({
           setGeoCheck({
             status: 'permission_denied',
             distance: null,
-            allowed: Number(gf?.radiusMeters) || 100,
+            allowed: gfRadius,
             zone: 'out',
             message: 'Location permission was denied. Please allow GPS Location in your browser to view the menu and order.'
           });
@@ -264,27 +270,26 @@ export default function CustomerPanel({
           setGeoCheck({
             status: 'timeout',
             distance: null,
-            allowed: Number(gf?.radiusMeters) || 100,
+            allowed: gfRadius,
             zone: 'out',
             message: 'Could not get GPS fix indoors. Please turn ON Device Location (GPS) and tap Retry.'
           });
         }
       });
-  }, [state?.hotel?.geoFence, evaluatePosition]);
+  }, [gfEnabled, gfRadius, evaluatePosition]);
 
   React.useEffect(() => {
     checkGeoFence();
-    const gf = state?.hotel?.geoFence;
-    if ((gf && gf.enabled === false) || typeof navigator === 'undefined' || !navigator.geolocation) {
+    if (!gfEnabled || typeof navigator === 'undefined' || !navigator.geolocation) {
       return;
     }
     const watchId = navigator.geolocation.watchPosition(
-      (pos) => evaluatePosition(pos, gf),
+      (pos) => evaluatePosition(pos),
       () => {},
       { enableHighAccuracy: true, maximumAge: 5000, timeout: 25000 }
     );
     return () => navigator.geolocation.clearWatch(watchId);
-  }, [state?.hotel?.geoFence, checkGeoFence, evaluatePosition]);
+  }, [gfEnabled, checkGeoFence, evaluatePosition]);
 
   const requestAccessNow = React.useCallback(
     async (forceNew = false, customName = null) => {
@@ -319,6 +324,7 @@ export default function CustomerPanel({
         if (res?.expiresAt) setSessionExpiresAt(res.expiresAt);
         setSessionSettledLocked(false);
         if (res?.familyAutoJoined) {
+          setActiveTab('menu');
           setToast({
             title: 'Table Already Active 👨‍👩‍👧‍👦',
             message: 'Same table session unlocked automatically — start ordering!',
@@ -514,13 +520,18 @@ export default function CustomerPanel({
       let lng = coordsRef.current?.lng ?? null;
       let accuracy = coordsRef.current?.accuracy ?? null;
 
-      if (state?.hotel?.geoFence?.enabled !== false && typeof navigator !== 'undefined' && navigator.geolocation) {
+      const isFreshCachedFix =
+        coordsRef.current?.lat != null &&
+        coordsRef.current?.capturedAt &&
+        Date.now() - coordsRef.current.capturedAt < 20000;
+
+      if (!isFreshCachedFix && gfEnabled && typeof navigator !== 'undefined' && navigator.geolocation) {
         try {
-          const fix = await captureAccurateGPS(3500);
+          const fix = await captureAccurateGPS(2500);
           lat = fix.lat;
           lng = fix.lng;
           accuracy = fix.accuracy;
-          coordsRef.current = { lat, lng, accuracy };
+          coordsRef.current = { lat, lng, accuracy, capturedAt: Date.now() };
         } catch {
           // Keep existing verified fix if fresh watch timed out briefly indoors
         }
@@ -916,6 +927,16 @@ export default function CustomerPanel({
     );
   }
 
+  if (!state) {
+    return (
+      <div className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center bg-[#141414] px-6 text-center text-white">
+        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-orange-500/20 text-3xl animate-pulse">🍽️</div>
+        <h1 className="mt-4 text-lg font-extrabold">ScanQ Loading...</h1>
+        <p className="mt-1 text-xs text-slate-400">Connecting to Table #{tableNumber}...</p>
+      </div>
+    );
+  }
+
   if (accessStatus === 'denied') {
     return (
       <div className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center bg-[#141414] px-6 text-center text-white">
@@ -1028,6 +1049,7 @@ export default function CustomerPanel({
               if (vRes?.expiresAt) setSessionExpiresAt(vRes.expiresAt);
               setSessionSettledLocked(false);
               setCodeVerified(true);
+              setActiveTab('menu');
               playChime('success');
             } catch (err) {
               setCodeError(err.message || 'Wrong code!');
@@ -1065,30 +1087,31 @@ export default function CustomerPanel({
 
   return (
     <div className="mx-auto min-h-screen max-w-md bg-[#FFFBF7] pb-24 shadow-2xl">
-      {/* Settled / Green Bill Banner: Keeps Paid Bill viewable while QR is Re-Locked */}
-      {sessionSettledLocked && (
-        <div className="sticky top-0 z-40 flex items-center justify-between gap-2 bg-emerald-700 px-3.5 py-2 text-white shadow-md">
-          <div className="text-[11px] font-bold">
-            🟢 Bill Paid &amp; Table Re-Locked! Scan QR again for a fresh order.
+      <div className="sticky top-0 z-30">
+        {/* Settled / Green Bill Banner: Keeps Paid Bill viewable while QR is Re-Locked */}
+        {sessionSettledLocked && (
+          <div className="flex items-center justify-between gap-2 bg-emerald-700 px-3.5 py-2 text-white shadow-md">
+            <div className="text-[11px] font-bold">
+              🟢 Bill Paid &amp; Table Re-Locked! Scan QR again for a fresh order.
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setSessionSettledLocked(false);
+                setCodeVerified(false);
+                accessRequestedRef.current = false;
+                postGpsTriggeredRef.current = false;
+                setAccessStatus('checking');
+                requestAccessNow(true);
+              }}
+              className="shrink-0 rounded-full bg-white px-2.5 py-1 text-[10px] font-black text-emerald-800"
+            >
+              🔒 New Order
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              setSessionSettledLocked(false);
-              setCodeVerified(false);
-              accessRequestedRef.current = false;
-              postGpsTriggeredRef.current = false;
-              setAccessStatus('checking');
-              requestAccessNow(true);
-            }}
-            className="shrink-0 rounded-full bg-white px-2.5 py-1 text-[10px] font-black text-emerald-800"
-          >
-            🔒 New Order
-          </button>
-        </div>
-      )}
-      {/* Dark Charcoal Header (Matches ScanQ Mockup) */}
-      <header className="sticky top-0 z-30 bg-[#141414] px-4 py-3 text-white shadow-md">
+        )}
+        {/* Dark Charcoal Header (Matches ScanQ Mockup) */}
+        <header className="bg-[#141414] px-4 py-3 text-white shadow-md">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <button
@@ -1127,6 +1150,7 @@ export default function CustomerPanel({
           </div>
         </div>
       </header>
+      </div>
 
       {/* Live Geo-Fence Distance Meter (Green -> Yellow -> Red) */}
       {hotel.geoFence?.enabled && geoCheck.distance !== null && (
@@ -1300,7 +1324,18 @@ export default function CustomerPanel({
           </div>
 
           {/* Menu Grid (2-column compact cards matching Image 1) */}
-          <div className="mt-4 grid grid-cols-2 gap-3">
+          {filteredMenu.length === 0 ? (
+            <div className="mt-6 rounded-3xl border border-dashed border-slate-300 bg-white p-8 text-center">
+              <UtensilsCrossed className="mx-auto h-10 w-10 text-slate-300" />
+              <p className="mt-2 text-sm font-bold text-slate-700">
+                {menu.length === 0 ? 'Menu is loading or empty' : 'No matching dishes found'}
+              </p>
+              <p className="mt-1 text-xs text-slate-400">
+                {search || activeCategory !== 'all' ? 'Try clearing search or selecting All categories.' : 'Please ask staff to refresh menu items.'}
+              </p>
+            </div>
+          ) : (
+            <div className="mt-4 grid grid-cols-2 gap-3">
             {filteredMenu.map((item) => {
               const qty = cart[item.id] || 0;
               const emoji = DISH_EMOJI[item.categoryId] || '🍽️';
@@ -1357,6 +1392,7 @@ export default function CustomerPanel({
               );
             })}
           </div>
+          )}
         </div>
       )}
 

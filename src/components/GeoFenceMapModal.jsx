@@ -121,10 +121,16 @@ export default function GeoFenceMapModal({
         circleRef.current = circle;
       } else {
         const map = mapInstanceRef.current;
+        const targetLat = initialLat ?? lat;
+        const targetLng = initialLng ?? lng;
+        const targetRad = Number(initialRadius || radius || 100);
         map.invalidateSize();
-        map.setView([defaultLat, defaultLng], 18);
-        if (markerRef.current) markerRef.current.setLatLng([defaultLat, defaultLng]);
-        if (circleRef.current) circleRef.current.setLatLng([defaultLat, defaultLng]);
+        map.setView([targetLat, targetLng], 18);
+        if (markerRef.current) markerRef.current.setLatLng([targetLat, targetLng]);
+        if (circleRef.current) {
+          circleRef.current.setLatLng([targetLat, targetLng]);
+          circleRef.current.setRadius(targetRad);
+        }
       }
 
       // If no initial lat/lng was set, auto-try current GPS once

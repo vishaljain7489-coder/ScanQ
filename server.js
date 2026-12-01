@@ -152,11 +152,14 @@ const DEFAULT_SAAS_STORE = {
 
 function normalizeStore(store) {
   if (!store?.restaurants) return store;
+  const sample = createDefaultRestaurant();
   for (const r of Object.values(store.restaurants)) {
     if (!r.hotel) r.hotel = {};
     if (r.hotel.tableLockEnabled === undefined) r.hotel.tableLockEnabled = true;
     if (!r.hotel.diningSessionMinutes) r.hotel.diningSessionMinutes = 60;
     if (!r.hotel.geoFence) r.hotel.geoFence = { enabled: true, lat: null, lng: null, radiusMeters: 100 };
+    if (!Array.isArray(r.categories) || r.categories.length === 0) r.categories = structuredClone(sample.categories);
+    if (!Array.isArray(r.menu) || r.menu.length === 0) r.menu = structuredClone(sample.menu);
     if (!Array.isArray(r.outsideAttempts)) r.outsideAttempts = [];
     if (!r.tableApprovals) r.tableApprovals = {};
     if (!r.tableSessions) r.tableSessions = {};
@@ -1187,6 +1190,18 @@ app.delete('/api/menu/:id', (req, res) => {
   saveStore();
   broadcast(tenant.slug, 'menu_updated');
   res.json({ ok: true });
+});
+
+app.post('/api/menu/seed-default', (req, res) => {
+  const tenant = getTenant(req);
+  const sample = createDefaultRestaurant();
+  if (!Array.isArray(tenant.categories) || tenant.categories.length === 0) {
+    tenant.categories = structuredClone(sample.categories);
+  }
+  tenant.menu = structuredClone(sample.menu);
+  saveStore();
+  broadcast(tenant.slug, 'menu_updated');
+  res.json({ ok: true, count: tenant.menu.length });
 });
 
 function distanceMeters(lat1, lon1, lat2, lon2) {

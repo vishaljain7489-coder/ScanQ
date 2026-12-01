@@ -44,6 +44,7 @@ export default function AdminPanel({
   addMenuItem,
   updateMenuItem,
   deleteMenuItem,
+  seedDefaultMenu,
   approveTableAccess,
   denyTableAccess,
   releaseTable,
@@ -1248,11 +1249,27 @@ export default function AdminPanel({
             </div>
 
             <div className="rounded-2xl border border-slate-200 bg-white p-4 lg:col-span-2">
-              <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
-                <Utensils className="h-4 w-4 text-orange-500" /> Menu Items ({menu.length})
-              </h2>
-              <div className="mt-3 divide-y divide-slate-100">
-                {menu.map((item) => (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
+                  <Utensils className="h-4 w-4 text-orange-500" /> Menu Items ({menu.length})
+                </h2>
+                {menu.length === 0 && seedDefaultMenu && (
+                  <button
+                    type="button"
+                    onClick={() => seedDefaultMenu()}
+                    className="rounded-full bg-orange-500 px-3.5 py-1.5 text-[11px] font-extrabold text-white shadow-xs hover:bg-orange-600"
+                  >
+                    ✨ Load Sample Menu (17 Dishes)
+                  </button>
+                )}
+              </div>
+              {menu.length === 0 ? (
+                <div className="mt-4 rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-xs text-slate-500">
+                  No dishes in menu yet. Add a product on the left or click &ldquo;Load Sample Menu&rdquo;.
+                </div>
+              ) : (
+                <div className="mt-3 divide-y divide-slate-100">
+                  {menu.map((item) => (
                   <div key={item.id} className="flex items-center justify-between gap-2 py-2.5">
                     <div>
                       <p className="text-xs font-extrabold text-slate-900">
@@ -1281,8 +1298,9 @@ export default function AdminPanel({
                       </button>
                     </div>
                   </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         )}

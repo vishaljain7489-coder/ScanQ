@@ -427,10 +427,14 @@ export function useScanQ(onEventCallback, slug = 'royal-spice') {
       const sesSig = Object.entries(freshState.tableSessions || {})
         .map(([k, v]) => `${k}:${v?.status}:${v?.token || ''}:${v?.gpsVerifiedOnApprove}:${v?.codeVerified}:${v?.passcode || ''}:${v?.expiresAt || ''}:${v?.familyCount || 1}`)
         .join('|');
+      const menuSig = (freshState.menu || [])
+        .map((m) => `${m.id}:${m.available}:${m.price}:${m.name}`)
+        .join('|');
+      const catSig = (freshState.categories || []).map((c) => `${c.id}:${c.name}`).join('|');
       const gf = freshState.hotel?.geoFence || {};
-      const geoSig = `${gf.enabled}:${gf.lat}:${gf.lng}:${gf.radiusMeters}:${freshState.hotel?.tableLockEnabled}:${freshState.hotel?.diningSessionMinutes || 60}`;
+      const geoSig = `${gf.enabled}:${gf.lat}:${gf.lng}:${gf.radiusMeters}:${freshState.hotel?.tableLockEnabled}:${freshState.hotel?.diningSessionMinutes || 60}:${freshState.hotel?.name || ''}`;
       const outSig = `${freshState.outsideAttempts?.length || 0}:${freshState.outsideAttempts?.[0]?.id || ''}`;
-      const hash = `${freshState.orders?.length || 0}#${orderSig}#${reqSig}#${appSig}#${sesSig}#${geoSig}#${outSig}`;
+      const hash = `${freshState.orders?.length || 0}#${orderSig}#${reqSig}#${appSig}#${sesSig}#${menuSig}#${catSig}#${geoSig}#${outSig}`;
 
       if (hash !== lastHashRef.current || force) {
         lastHashRef.current = hash;
@@ -594,6 +598,7 @@ export function useScanQ(onEventCallback, slug = 'royal-spice') {
     deleteCategory: (id) => api(`/api/categories/${id}`, 'DELETE'),
     addMenuItem: (payload) => api('/api/menu', 'POST', payload),
     updateMenuItem: (id, payload) => api(`/api/menu/${id}`, 'PUT', payload),
-    deleteMenuItem: (id) => api(`/api/menu/${id}`, 'DELETE')
+    deleteMenuItem: (id) => api(`/api/menu/${id}`, 'DELETE'),
+    seedDefaultMenu: () => api('/api/menu/seed-default', 'POST')
   };
 }
