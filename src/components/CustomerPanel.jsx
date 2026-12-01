@@ -25,7 +25,7 @@ import {
   MessageSquarePlus,
   ChefHat
 } from 'lucide-react';
-import { playChime, notifyBrowser, calcDistanceMeters, speakHindiAlert, attachAudioUnlock } from '../hooks/useScanQ';
+import { playChime, notifyBrowser, calcDistanceMeters, speakHindiAlert, attachAudioUnlock, captureAccurateGPS } from '../hooks/useScanQ';
 import { QRCodeSVG } from 'qrcode.react';
 
 const ORDER_STEPS = [
@@ -471,6 +471,7 @@ export default function CustomerPanel({
 
       setCart({});
       setItemNotes({});
+      setSelectedQuickNotes([]);
       setCustomerNote('');
       setUtrNumber('');
       setCartOpen(false);

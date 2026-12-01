@@ -219,8 +219,9 @@ export function speakHindiAlert(type, payload = {}) {
   try {
     if (typeof window === 'undefined') return;
 
-    // Always ensure loud audio chime plays first
-    playChime('alert');
+    if (type !== 'customer_order_placed') {
+      playChime('alert');
+    }
 
     if (!('speechSynthesis' in window)) return;
 
@@ -236,7 +237,7 @@ export function speakHindiAlert(type, payload = {}) {
       else if (reqType === 'clean_table') text = `टेबल नंबर ${table} की सफाई करनी है`;
       else if (reqType === 'extra_plates') text = `टेबल नंबर ${table} पर एक्स्ट्रा प्लेट चाहिए`;
       else text = `टेबल नंबर ${table} से नया संदेश आया है`;
-    } else if (type === 'order_created' || type === 'order_updated') {
+    } else if (type === 'order_created' || (type === 'order_updated' && payload?.isAddOn)) {
       if (payload?.isAddOn) {
         text = `टेबल नंबर ${table} से ऑर्डर में नए आइटम जोड़े गए हैं`;
       } else if (payload?.paymentMethod === 'online') {
@@ -426,7 +427,6 @@ export function useScanQ(onEventCallback, slug = 'royal-spice') {
   return {
     state,
     connected,
-    lastSyncedAt,
     slug,
     verifyPin: (role, pin) => api('/api/auth/verify', 'POST', { role, pin }),
     placeOrder: (payload) => api('/api/orders', 'POST', payload),

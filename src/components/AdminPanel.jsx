@@ -63,7 +63,6 @@ export default function AdminPanel({
         localStorage.setItem('scanq_admin_sound', next ? '1' : '0');
       }
       if (next) {
-        playChime('alert');
         speakHindiAlert('order_created', { tableNumber: 1 });
       }
       return next;
@@ -133,16 +132,20 @@ export default function AdminPanel({
     description: ''
   });
 
+  const lastHandledEventRef = React.useRef(null);
+
   React.useEffect(() => attachAudioUnlock(), []);
 
   React.useEffect(() => {
-    if (!lastEvent || !soundOn) return;
+    if (!lastEvent || lastEvent._uid === lastHandledEventRef.current) return;
+    lastHandledEventRef.current = lastEvent._uid;
+    if (!soundOn) return;
     if (
       lastEvent.type === 'order_created' ||
       lastEvent.type === 'service_request' ||
-      lastEvent.type === 'feedback_added'
+      lastEvent.type === 'feedback_added' ||
+      (lastEvent.type === 'order_updated' && lastEvent.payload?.isAddOn)
     ) {
-      playChime('alert');
       speakHindiAlert(lastEvent.type, lastEvent.payload);
     }
   }, [lastEvent, soundOn]);
@@ -216,10 +219,6 @@ export default function AdminPanel({
       const pendingOrders = tOrders.filter((o) => o.paymentStatus !== 'paid');
       const paidOrders = tOrders.filter((o) => o.paymentStatus === 'paid');
       const pendingTotal = pendingOrders.reduce((s, o) => s + o.total, 0);
-      const latestPaidAt = paidOrders.reduce((max, o) => {
-        const ts = new Date(o.paidAt || o.createdAt).getTime();
-        return ts > max ? ts : max;
-      }, 0);
       const recentlyPaid = Boolean(recentlyPaidTables[tableNum]);
       const lastPaidAmount = recentlyPaid
         ? paidOrders.reduce((s, o) => s + o.total, 0)

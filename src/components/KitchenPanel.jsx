@@ -24,6 +24,8 @@ export default function KitchenPanel({
     return true;
   });
 
+  const lastHandledEventRef = React.useRef(null);
+
   const toggleSound = () => {
     setSoundOn((prev) => {
       const next = !prev;
@@ -31,7 +33,6 @@ export default function KitchenPanel({
         localStorage.setItem('scanq_sound', next ? '1' : '0');
       }
       if (next) {
-        playChime('alert');
         speakHindiAlert('order_created', { tableNumber: 1 });
       }
       return next;
@@ -58,13 +59,14 @@ export default function KitchenPanel({
   React.useEffect(() => attachAudioUnlock(), []);
 
   React.useEffect(() => {
-    if (!lastEvent || !soundOn) return;
+    if (!lastEvent || lastEvent._uid === lastHandledEventRef.current) return;
+    lastHandledEventRef.current = lastEvent._uid;
+    if (!soundOn) return;
     if (
       lastEvent.type === 'order_created' ||
       lastEvent.type === 'service_request' ||
-      lastEvent.type === 'order_updated'
+      (lastEvent.type === 'order_updated' && lastEvent.payload?.isAddOn)
     ) {
-      playChime('alert');
       speakHindiAlert(lastEvent.type, lastEvent.payload);
     }
   }, [lastEvent, soundOn]);
