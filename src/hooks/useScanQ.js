@@ -14,6 +14,27 @@ function getAudioCtx() {
   return sharedAudioCtx;
 }
 
+export function isAudioSuspended() {
+  if (typeof window === 'undefined') return false;
+  if (!sharedAudioCtx) return true;
+  return sharedAudioCtx.state === 'suspended';
+}
+
+export async function unlockAudioExplicit() {
+  try {
+    const ctx = getAudioCtx();
+    if (ctx && ctx.state === 'suspended') {
+      await ctx.resume();
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.getVoices();
+    }
+    return ctx?.state === 'running';
+  } catch {
+    return false;
+  }
+}
+
 export function attachAudioUnlock() {
   if (typeof window === 'undefined') return () => {};
   const unlock = () => {
@@ -23,13 +44,10 @@ export function attachAudioUnlock() {
         ctx.resume().catch(() => {});
       }
     } catch {}
-    window.removeEventListener('pointerdown', unlock);
-    window.removeEventListener('touchstart', unlock);
-    window.removeEventListener('click', unlock);
   };
-  window.addEventListener('pointerdown', unlock, { passive: true, once: true });
-  window.addEventListener('touchstart', unlock, { passive: true, once: true });
-  window.addEventListener('click', unlock, { passive: true, once: true });
+  window.addEventListener('pointerdown', unlock, { passive: true });
+  window.addEventListener('touchstart', unlock, { passive: true });
+  window.addEventListener('click', unlock, { passive: true });
   return () => {
     window.removeEventListener('pointerdown', unlock);
     window.removeEventListener('touchstart', unlock);
@@ -37,10 +55,13 @@ export function attachAudioUnlock() {
   };
 }
 
-export function playChime(type = 'order') {
+export async function playChime(type = 'order') {
   try {
     const ctx = getAudioCtx();
     if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      await ctx.resume().catch(() => {});
+    }
 
     if (type === 'alert') {
       // Loud, bright 3-tone kitchen alert chime (E5, A5, C6)
@@ -53,7 +74,7 @@ export function playChime(type = 'order') {
         gain.connect(ctx.destination);
         const t = ctx.currentTime + i * 0.16;
         osc.frequency.setValueAtTime(freq, t);
-        gain.gain.setValueAtTime(0.45, t);
+        gain.gain.setValueAtTime(0.5, t);
         gain.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
         osc.start(t);
         osc.stop(t + 0.36);
@@ -307,19 +328,68 @@ export function useScanQ(onEventCallback, slug = 'royal-spice') {
   callbackRef.current = onEventCallback;
   const isConnectedRef = useRef(false);
   const lastHashRef = useRef('');
+  const lastHeartbeatRef = useRef(Date.now());
+  const seenOrdersRef = useRef(null); // Map<orderId, roundCount>
+  const seenRequestsRef = useRef(null); // Set<requestId>
 
   useEffect(() => {
     let es = null;
     let reconnectTimer = null;
-    let pollTimer = null;
+    let watchdogTimer = null;
     let isUnmounted = false;
     const qs = `?slug=${encodeURIComponent(slug)}`;
 
+    const notifyNewActivity = (freshState) => {
+      if (!freshState) return;
+      const orders = freshState.orders || [];
+      const reqs = freshState.serviceRequests || [];
+
+      if (seenOrdersRef.current === null) {
+        // First baseline load: record existing orders without blasting sound
+        seenOrdersRef.current = new Map(orders.map((o) => [o.id, o.roundCount || 1]));
+        seenRequestsRef.current = new Set(reqs.map((r) => r.id));
+        return;
+      }
+
+      for (const o of orders) {
+        const prevRound = seenOrdersRef.current.get(o.id);
+        if (prevRound === undefined) {
+          seenOrdersRef.current.set(o.id, o.roundCount || 1);
+          if (callbackRef.current) {
+            callbackRef.current({ type: 'order_created', payload: o, _uid: `${o.id}-1` });
+          }
+        } else if ((o.roundCount || 1) > prevRound) {
+          seenOrdersRef.current.set(o.id, o.roundCount || 1);
+          if (callbackRef.current) {
+            callbackRef.current({
+              type: 'order_updated',
+              payload: { ...o, isAddOn: true },
+              _uid: `${o.id}-r${o.roundCount}`
+            });
+          }
+        }
+      }
+
+      for (const r of reqs) {
+        if (r.status === 'pending' && !seenRequestsRef.current.has(r.id)) {
+          seenRequestsRef.current.add(r.id);
+          if (callbackRef.current) {
+            callbackRef.current({ type: 'service_request', payload: r, _uid: r.id });
+          }
+        }
+      }
+    };
+
     const syncState = (freshState, force = false) => {
       if (!freshState || isUnmounted) return;
-      const orderCount = freshState.orders?.length || 0;
-      const lastO = freshState.orders?.[0];
-      const hash = `${orderCount}-${lastO?.id || ''}-${lastO?.orderStatus || ''}-${lastO?.updatedAt || lastO?.createdAt || ''}-${freshState.serviceRequests?.length || 0}`;
+      notifyNewActivity(freshState);
+
+      const orderSig = (freshState.orders || [])
+        .slice(0, 15)
+        .map((o) => `${o.id}:${o.orderStatus}:${o.paymentStatus}:${o.roundCount || 1}:${o.total}`)
+        .join('|');
+      const reqSig = (freshState.serviceRequests || []).filter((r) => r.status === 'pending').length;
+      const hash = `${freshState.orders?.length || 0}#${orderSig}#${reqSig}#${freshState.hotel?.securityMode || ''}`;
 
       if (hash !== lastHashRef.current || force) {
         lastHashRef.current = hash;
@@ -350,18 +420,28 @@ export function useScanQ(onEventCallback, slug = 'royal-spice') {
         es = new EventSource(`/api/events${qs}`);
         es.onopen = () => {
           if (!isUnmounted) {
+            lastHeartbeatRef.current = Date.now();
             isConnectedRef.current = true;
             setConnected(true);
           }
         };
         es.onmessage = (ev) => {
           if (isUnmounted) return;
+          lastHeartbeatRef.current = Date.now();
           try {
             const parsed = JSON.parse(ev.data);
+            if (parsed.type === 'ping') return;
             if (parsed.state) {
               syncState(parsed.state, true);
             }
-            if (parsed.type && parsed.type !== 'init' && callbackRef.current) {
+            if (
+              parsed.type &&
+              parsed.type !== 'init' &&
+              parsed.type !== 'order_created' &&
+              parsed.type !== 'service_request' &&
+              !(parsed.type === 'order_updated' && parsed.payload?.isAddOn) &&
+              callbackRef.current
+            ) {
               callbackRef.current(parsed);
             }
           } catch {}
@@ -388,12 +468,17 @@ export function useScanQ(onEventCallback, slug = 'royal-spice') {
     fetchState();
     connectSSE();
 
-    // Gentle fallback check only if disconnected (every 8s, 0% CPU overhead)
-    pollTimer = setInterval(() => {
-      if (!isConnectedRef.current) {
+    // Watchdog: Detects silent idle SSE drops every 10s, reconnects, and syncs state + sounds
+    watchdogTimer = setInterval(() => {
+      const idleMs = Date.now() - lastHeartbeatRef.current;
+      if (!isConnectedRef.current || idleMs > 26000) {
         fetchState();
+        if (idleMs > 26000 && !reconnectTimer) {
+          lastHeartbeatRef.current = Date.now();
+          connectSSE();
+        }
       }
-    }, 8000);
+    }, 10000);
 
     return () => {
       isUnmounted = true;
@@ -401,7 +486,7 @@ export function useScanQ(onEventCallback, slug = 'royal-spice') {
         try { es.close(); } catch {}
       }
       if (reconnectTimer) clearTimeout(reconnectTimer);
-      if (pollTimer) clearInterval(pollTimer);
+      if (watchdogTimer) clearInterval(watchdogTimer);
     };
   }, [slug]);
 
@@ -416,8 +501,11 @@ export function useScanQ(onEventCallback, slug = 'royal-spice') {
       if (body !== null) opts.body = JSON.stringify(body);
       const res = await fetch(targetUrl, opts);
       if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || 'Request failed');
+        const data = await res.json().catch(() => ({}));
+        const error = new Error(data.error || 'Request failed');
+        error.status = res.status;
+        error.data = data;
+        throw error;
       }
       return res.json();
     },
@@ -445,6 +533,8 @@ export function useScanQ(onEventCallback, slug = 'royal-spice') {
     confirmTablePayments: (tableNumber) => api(`/api/orders/table/${tableNumber}/confirm-all`, 'POST'),
     claimTable: (payload) => api('/api/table/claim', 'POST', payload),
     releaseTable: (tableNumber) => api(`/api/table/${tableNumber}/release`, 'POST'),
+    blockTableSession: (tableNumber) => api(`/api/table/${tableNumber}/block-session`, 'POST'),
+    verifyDiningPin: (payload) => api('/api/table/verify-pin', 'POST', payload),
     sendServiceRequest: (payload) => api('/api/service-requests', 'POST', payload),
     resolveServiceRequest: (id) => api(`/api/service-requests/${id}/resolve`, 'PATCH'),
     submitFeedback: (payload) => api('/api/feedback', 'POST', payload),

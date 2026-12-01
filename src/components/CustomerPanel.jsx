@@ -71,6 +71,7 @@ export default function CustomerPanel({
   state,
   navigate,
   placeOrder,
+  verifyDiningPin,
   sendServiceRequest,
   submitFeedback,
   lastEvent
@@ -148,11 +149,15 @@ export default function CustomerPanel({
     return '';
   });
   const [claimError, setClaimError] = useState('');
+  const [requiresPin, setRequiresPin] = useState(false);
+  const [diningPinInput, setDiningPinInput] = useState('');
+  const [pinVerifiedLocal, setPinVerifiedLocal] = useState(false);
+  const [cartError, setCartError] = useState('');
   const [claiming, setClaiming] = useState(false);
   const coordsRef = React.useRef(null);
 
   // Full Table Claiming & Session Token Management
-  const claimTableSession = React.useCallback(async (customName = null) => {
+  const claimTableSession = React.useCallback(async (customName = null, customPin = null) => {
     setClaiming(true);
     setClaimError('');
     try {
@@ -178,14 +183,21 @@ export default function CustomerPanel({
           guestName: finalName,
           latitude: lat,
           longitude: lng,
-          existingToken: sessionToken || undefined
+          existingToken: sessionToken || undefined,
+          diningPin: customPin || diningPinInput || undefined
         })
       });
 
       const data = await res.json();
       if (!res.ok) {
+        if (data.requiresPin) {
+          setRequiresPin(true);
+        }
         throw new Error(data.error || 'Failed to claim table');
       }
+
+      setRequiresPin(false);
+      if (data.pinVerified) setPinVerifiedLocal(true);
 
       if (data.sessionToken) {
         localStorage.setItem(`resto_session_${slug}_${tableNumber}`, data.sessionToken);
@@ -203,7 +215,7 @@ export default function CustomerPanel({
     } finally {
       setClaiming(false);
     }
-  }, [slug, tableNumber, guestName, sessionToken]);
+  }, [slug, tableNumber, guestName, sessionToken, diningPinInput]);
 
   React.useEffect(() => {
     claimTableSession();
@@ -234,8 +246,15 @@ export default function CustomerPanel({
     const secMode = state?.hotel?.securityMode || 'both';
     const gf = state?.hotel?.geoFence;
 
-    // If Mode is 'token' (Dynamic Unique Code Only), bypass GPS check completely!
-    if (secMode === 'token' || !gf?.enabled || gf.lat == null || gf.lng == null) {
+    // Bypass GPS check for 'token' / 'pin' modes or when PIN was verified locally or GeoFence not set
+    if (
+      secMode === 'token' ||
+      secMode === 'pin' ||
+      pinVerifiedLocal ||
+      !gf?.enabled ||
+      gf.lat == null ||
+      gf.lng == null
+    ) {
       setGeoCheck({ status: 'ok', message: '', subMessage: '', distance: null, zone: 'green', allowed: Number(gf?.radiusMeters) || 200 });
       return;
     }
@@ -281,12 +300,15 @@ export default function CustomerPanel({
         },
         { enableHighAccuracy: false, maximumAge: 120000, timeout: 15000 }
       );
-    } catch {}
-  }, [state?.hotel?.geoFence, evaluatePosition]);
+    } catch {
+      // ignore
+    }
+  }, [state?.hotel?.geoFence, state?.hotel?.securityMode, pinVerifiedLocal, evaluatePosition]);
 
   React.useEffect(() => {
+    const secMode = state?.hotel?.securityMode || 'both';
     const gf = state?.hotel?.geoFence;
-    if (!gf?.enabled || gf.lat == null || gf.lng == null || !navigator.geolocation) {
+    if (secMode === 'token' || secMode === 'pin' || pinVerifiedLocal || !gf?.enabled || gf.lat == null || gf.lng == null || !navigator.geolocation) {
       checkGeoFence();
       return;
     }
@@ -441,6 +463,7 @@ export default function CustomerPanel({
         .filter(Boolean)
         .join(' | ');
 
+      setCartError('');
       const order = await placeOrder({
         tableNumber,
         tableSig,
@@ -461,13 +484,20 @@ export default function CustomerPanel({
         cookingNotes: quickNoteText,
         customerLat,
         customerLng,
+        diningPin: diningPinInput || undefined,
         sessionCode: sessionCode || undefined,
         sessionToken: sessionToken || (typeof window !== 'undefined' ? localStorage.getItem(`resto_session_${slug}_${tableNumber}`) : undefined)
       });
 
+      if (order?.sessionToken) {
+        localStorage.setItem(`resto_session_${slug}_${tableNumber}`, order.sessionToken);
+        setSessionToken(order.sessionToken);
+      }
       if (order?.nextSessionCode) {
         setSessionCode(order.nextSessionCode);
       }
+      setRequiresPin(false);
+      setCartError('');
 
       setCart({});
       setItemNotes({});
@@ -494,6 +524,10 @@ export default function CustomerPanel({
         });
       }
     } catch (e) {
+      if (e.data?.requiresPin) {
+        setRequiresPin(true);
+      }
+      setCartError(e.message || 'Could not place order. Please try again.');
       setToast({ title: 'Error', message: e.message, tone: 'red' });
     } finally {
       setSubmitting(false);
@@ -578,6 +612,69 @@ export default function CustomerPanel({
     );
   }
 
+  if (requiresPin) {
+    return (
+      <div className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center bg-[#141414] px-6 text-center text-white">
+        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-orange-500/20 text-3xl">🔐</div>
+        <h1 className="mt-4 text-xl font-extrabold text-orange-400">In-Store Dining Verification</h1>
+        <p className="mt-1 text-sm font-bold text-white">{hotel.name} • Table #{tableNumber}</p>
+        <p className="mt-2 text-xs text-slate-300 leading-relaxed">
+          {claimError || "To stop fake orders from outside, enter Today's 4-Digit Code shown at the Restaurant Counter."}
+        </p>
+
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!diningPinInput.trim()) return;
+            setClaiming(true);
+            setClaimError('');
+            try {
+              if (verifyDiningPin) {
+                const res = await verifyDiningPin({
+                  tableNumber,
+                  diningPin: diningPinInput.trim(),
+                  sessionToken: sessionToken || undefined
+                });
+                if (res?.sessionToken) {
+                  localStorage.setItem(`resto_session_${slug}_${tableNumber}`, res.sessionToken);
+                  setSessionToken(res.sessionToken);
+                }
+                if (res?.sessionCode) setSessionCode(res.sessionCode);
+                setPinVerifiedLocal(true);
+                setRequiresPin(false);
+                setGeoCheck((g) => ({ ...g, status: 'ok' }));
+                playChime('success');
+              } else {
+                await claimTableSession('Guest', diningPinInput.trim());
+              }
+            } catch (err) {
+              setClaimError(err.message);
+            } finally {
+              setClaiming(false);
+            }
+          }}
+          className="mt-5 w-full max-w-xs space-y-3"
+        >
+          <input
+            type="tel"
+            maxLength={6}
+            value={diningPinInput}
+            onChange={(e) => setDiningPinInput(e.target.value)}
+            placeholder="4-Digit Counter Code"
+            className="w-full rounded-2xl border border-orange-500/40 bg-white/10 px-4 py-3 text-center font-mono text-xl font-black tracking-widest text-white placeholder-slate-400 focus:border-orange-500 focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={claiming || diningPinInput.trim().length < 4}
+            className="w-full rounded-full bg-orange-500 py-3 text-xs font-extrabold text-white shadow-lg hover:bg-orange-600 disabled:opacity-50"
+          >
+            {claiming ? 'Verifying...' : 'Unlock Table Menu →'}
+          </button>
+        </form>
+      </div>
+    );
+  }
+
   if (claimError) {
     return (
       <div className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center bg-[#141414] px-6 text-center text-white">
@@ -590,13 +687,23 @@ export default function CustomerPanel({
         <p className="mt-3 text-[11px] text-slate-400">
           Dine-in menu &amp; ordering is only active while seated physically at Table #{tableNumber}.
         </p>
-        <button
-          onClick={() => claimTableSession('Guest')}
-          disabled={claiming}
-          className="mt-6 rounded-full bg-orange-500 px-6 py-2.5 text-xs font-extrabold text-white hover:bg-orange-600 transition disabled:opacity-50"
-        >
-          {claiming ? 'Verifying Location...' : 'Retry Table Access 🔄'}
-        </button>
+        <div className="mt-6 flex flex-wrap justify-center gap-2">
+          <button
+            onClick={() => claimTableSession('Guest')}
+            disabled={claiming}
+            className="rounded-full bg-orange-500 px-6 py-2.5 text-xs font-extrabold text-white hover:bg-orange-600 transition disabled:opacity-50"
+          >
+            {claiming ? 'Verifying Location...' : 'Retry Table Access 🔄'}
+          </button>
+          {(state?.hotel?.securityMode || 'both') !== 'gps' && (
+            <button
+              onClick={() => setRequiresPin(true)}
+              className="rounded-full border border-white/20 bg-white/10 px-5 py-2.5 text-xs font-bold text-white hover:bg-white/20"
+            >
+              Use 4-Digit Counter Code 🔐
+            </button>
+          )}
+        </div>
       </div>
     );
   }
@@ -610,12 +717,22 @@ export default function CustomerPanel({
         {geoCheck.subMessage && (
           <p className="mt-1 text-[11px] font-semibold text-orange-400">{geoCheck.subMessage}</p>
         )}
-        <button
-          onClick={checkGeoFence}
-          className="mt-6 rounded-full bg-orange-500 px-6 py-2.5 text-xs font-extrabold text-white hover:bg-orange-600"
-        >
-          Allow / Check Location 📍
-        </button>
+        <div className="mt-6 flex flex-wrap justify-center gap-2">
+          <button
+            onClick={checkGeoFence}
+            className="rounded-full bg-orange-500 px-6 py-2.5 text-xs font-extrabold text-white hover:bg-orange-600"
+          >
+            Allow / Check Location 📍
+          </button>
+          {(state?.hotel?.securityMode || 'both') === 'both' && (
+            <button
+              onClick={() => setRequiresPin(true)}
+              className="rounded-full border border-white/20 bg-white/10 px-5 py-2.5 text-xs font-bold text-white hover:bg-white/20"
+            >
+              Enter Counter Code 🔐
+            </button>
+          )}
+        </div>
       </div>
     );
   }
@@ -631,15 +748,25 @@ export default function CustomerPanel({
           <ol className="mt-2 list-decimal space-y-1 pl-4 text-[11px]">
             <li>Tap the <strong>🔒 Lock</strong> or <strong>Tune / Settings</strong> icon in the address bar.</li>
             <li>Tap <strong>Permissions</strong> or <strong>Location</strong>.</li>
-            <li>Select <strong>Allow</strong>, then tap the button below.</li>
+            <li>Select <strong>Allow</strong>, then tap Retry below.</li>
           </ol>
         </div>
-        <button
-          onClick={checkGeoFence}
-          className="mt-6 rounded-full bg-orange-500 px-6 py-2.5 text-xs font-extrabold text-white hover:bg-orange-600"
-        >
-          I Allowed Location • Try Again
-        </button>
+        <div className="mt-6 flex flex-wrap justify-center gap-2">
+          <button
+            onClick={checkGeoFence}
+            className="rounded-full bg-orange-500 px-6 py-2.5 text-xs font-extrabold text-white hover:bg-orange-600"
+          >
+            I Allowed Location • Try Again
+          </button>
+          {(state?.hotel?.securityMode || 'both') === 'both' && (
+            <button
+              onClick={() => setRequiresPin(true)}
+              className="rounded-full border border-white/20 bg-white/10 px-5 py-2.5 text-xs font-bold text-white hover:bg-white/20"
+            >
+              Enter Counter Code Instead 🔐
+            </button>
+          )}
+        </div>
       </div>
     );
   }
@@ -651,14 +778,24 @@ export default function CustomerPanel({
         <h1 className="mt-4 text-xl font-extrabold text-white">GPS Signal Weak Indoors</h1>
         <p className="mt-1 text-sm font-bold text-slate-300">{hotel.name}</p>
         <p className="mt-3 text-xs text-slate-400">
-          Mobile GPS took longer than expected to acquire satellites. Please ensure phone Location / GPS is turned ON in settings.
+          Mobile GPS took longer indoors. You can retry GPS or use Today&apos;s Counter Code.
         </p>
-        <button
-          onClick={checkGeoFence}
-          className="mt-6 rounded-full bg-orange-500 px-6 py-2.5 text-xs font-extrabold text-white hover:bg-orange-600"
-        >
-          Retry Location Check 🔄
-        </button>
+        <div className="mt-6 flex flex-wrap justify-center gap-2">
+          <button
+            onClick={checkGeoFence}
+            className="rounded-full bg-orange-500 px-6 py-2.5 text-xs font-extrabold text-white hover:bg-orange-600"
+          >
+            Retry Location Check 🔄
+          </button>
+          {(state?.hotel?.securityMode || 'both') === 'both' && (
+            <button
+              onClick={() => setRequiresPin(true)}
+              className="rounded-full border border-white/20 bg-white/10 px-5 py-2.5 text-xs font-bold text-white hover:bg-white/20"
+            >
+              Use Counter Code 🔐
+            </button>
+          )}
+        </div>
       </div>
     );
   }
@@ -673,12 +810,22 @@ export default function CustomerPanel({
           Panel Off • Outside {geoCheck.allowed}m Range
         </p>
         <p className="mt-3 text-xs text-slate-300">{geoCheck.message}</p>
-        <button
-          onClick={checkGeoFence}
-          className="mt-5 rounded-full bg-orange-500 px-6 py-2.5 text-xs font-extrabold text-white hover:bg-orange-600"
-        >
-          Check Distance Again 🔄
-        </button>
+        <div className="mt-5 flex flex-wrap justify-center gap-2">
+          <button
+            onClick={checkGeoFence}
+            className="rounded-full bg-orange-500 px-6 py-2.5 text-xs font-extrabold text-white hover:bg-orange-600"
+          >
+            Check Distance Again 🔄
+          </button>
+          {(state?.hotel?.securityMode || 'both') === 'both' && (
+            <button
+              onClick={() => setRequiresPin(true)}
+              className="rounded-full border border-white/20 bg-white/10 px-5 py-2.5 text-xs font-bold text-white hover:bg-white/20"
+            >
+              Enter Counter Code 🔐
+            </button>
+          )}
+        </div>
       </div>
     );
   }
@@ -746,9 +893,9 @@ export default function CustomerPanel({
         </div>
       )}
 
-      {/* Floating Toast */}
+      {/* Floating Toast (Highest Z-Index so errors are always visible over modals) */}
       {toast && (
-        <div className="fixed left-1/2 top-16 z-50 w-[92%] max-w-sm -translate-x-1/2">
+        <div className="fixed left-1/2 top-16 z-[100] w-[92%] max-w-sm -translate-x-1/2">
           <div
             className={`flex items-start justify-between gap-2 rounded-2xl border p-3 shadow-xl ${
               toast.tone === 'emerald'
@@ -1616,6 +1763,12 @@ export default function CustomerPanel({
                     🔒 Ye unique code is order ke submit hote hi expire ho jayega. Screenshot se koi bhi fake order nahi kar sakta!
                   </p>
                 </div>
+
+                {cartError && (
+                  <div className="mt-3 rounded-2xl border border-red-300 bg-red-50 p-3 text-xs font-bold text-red-800">
+                    ❌ {cartError}
+                  </div>
+                )}
 
                 <button
                   onClick={handlePlaceOrder}

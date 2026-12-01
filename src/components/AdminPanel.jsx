@@ -20,7 +20,7 @@ import {
   Map
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
-import { playChime, speakHindiAlert, attachAudioUnlock, calcDistanceMeters, captureAccurateGPS } from '../hooks/useScanQ';
+import { playChime, speakHindiAlert, attachAudioUnlock, unlockAudioExplicit, calcDistanceMeters, captureAccurateGPS } from '../hooks/useScanQ';
 import PinLock from './PinLock';
 import GeoFenceMapModal from './GeoFenceMapModal';
 
@@ -41,11 +41,34 @@ export default function AdminPanel({
   updateMenuItem,
   deleteMenuItem,
   releaseTable,
+  blockTableSession,
   lastEvent
 }) {
   const [unlocked, setUnlocked] = useState(
     () => typeof window !== 'undefined' && sessionStorage.getItem(`scanq_admin_${slug}`) === '1'
   );
+  const [dailyPin, setDailyPin] = useState('');
+
+  React.useEffect(() => {
+    if (!unlocked) return;
+    fetch(`/api/hotel/daily-pin?slug=${encodeURIComponent(slug)}`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.dailyDiningPin) setDailyPin(d.dailyDiningPin);
+      })
+      .catch(() => {});
+  }, [unlocked, slug, state?.hotel?.dailyPinDate]);
+
+  const rotateDailyPin = async () => {
+    try {
+      const res = await fetch(`/api/hotel/rotate-pin?slug=${encodeURIComponent(slug)}`, { method: 'POST' });
+      const data = await res.json();
+      if (data?.dailyDiningPin) {
+        setDailyPin(data.dailyDiningPin);
+        setGeoStatusMsg(`✅ New Today's Dining Code generated: ${data.dailyDiningPin}`);
+      }
+    } catch {}
+  };
   // Mobile-first bottom nav tabs: 'tables' | 'orders' | 'alerts' | 'menu' | 'qrcodes'
   const [tab, setTab] = useState('tables');
   const [soundOn, setSoundOn] = useState(() => {
@@ -134,7 +157,16 @@ export default function AdminPanel({
 
   const lastHandledEventRef = React.useRef(null);
 
-  React.useEffect(() => attachAudioUnlock(), []);
+  React.useEffect(() => {
+    const cleanup = attachAudioUnlock();
+    const ka = setInterval(() => {
+      if (soundOn) unlockAudioExplicit();
+    }, 15000);
+    return () => {
+      cleanup();
+      clearInterval(ka);
+    };
+  }, [soundOn]);
 
   React.useEffect(() => {
     if (!lastEvent || lastEvent._uid === lastHandledEventRef.current) return;
@@ -309,6 +341,11 @@ export default function AdminPanel({
                 <span className={connected ? 'text-emerald-400' : 'text-red-400'}>
                   {connected ? '● Live' : '○ Offline'}
                 </span>
+                {dailyPin && (
+                  <span className="ml-2 inline-block rounded bg-orange-500/20 px-1.5 py-0.5 text-[9px] font-black text-orange-300 border border-orange-500/40">
+                    🔐 Code: {dailyPin}
+                  </span>
+                )}
               </p>
             </div>
           </div>
@@ -508,14 +545,28 @@ export default function AdminPanel({
                         </button>
                       )}
                       {isOccupied && (
-                        <button
-                          onClick={async () => {
-                            if (releaseTable) await releaseTable(t.tableNum);
-                          }}
-                          className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 text-[11px] font-bold text-slate-700 hover:bg-slate-100 transition"
-                        >
-                          🔄 Clear / Reset Table Session
-                        </button>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <button
+                            onClick={async () => {
+                              if (releaseTable) await releaseTable(t.tableNum);
+                            }}
+                            className="rounded-xl border border-slate-200 bg-slate-50 py-2 text-[10px] font-bold text-slate-700 hover:bg-slate-100 transition"
+                          >
+                            🔄 Clear Table
+                          </button>
+                          {blockTableSession && (
+                            <button
+                              onClick={async () => {
+                                if (window.confirm(`Block device session & clear Table #${t.tableNum}?`)) {
+                                  await blockTableSession(t.tableNum);
+                                }
+                              }}
+                              className="rounded-xl border border-red-200 bg-red-50 py-2 text-[10px] font-bold text-red-700 hover:bg-red-100 transition"
+                            >
+                              🚫 Block Device
+                            </button>
+                          )}
+                        </div>
                       )}
                       <button
                         onClick={() => navigate(`/r/${slug}/table/${t.tableNum}`)}
@@ -904,7 +955,34 @@ export default function AdminPanel({
                     </div>
                   )}
 
-                  {/* Anti-Fake Security Mode Selector (GPS vs Dynamic Code vs Both) */}
+                  {/* Today's 4-Digit Counter Dining Code (Zero-GPS Anti-Fake Shield) */}
+                  <div className="mt-3 rounded-xl border border-orange-200 bg-orange-50/70 p-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <span className="text-[11px] font-extrabold text-slate-900">
+                          🔐 Today&apos;s Counter Dining Code (काउंटर कोड):
+                        </span>
+                        <p className="text-[10px] text-slate-600">
+                          Ghar se QR photo se order karne wale bina is 4-digit code ke order nahi kar sakte!
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="rounded-lg bg-slate-900 px-3 py-1.5 font-mono text-sm font-black tracking-widest text-orange-400">
+                          {dailyPin || '----'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={rotateDailyPin}
+                          className="rounded-lg bg-orange-500 px-2.5 py-1.5 text-[10px] font-extrabold text-white hover:bg-orange-600"
+                          title="Generate New 4-Digit Code"
+                        >
+                          🔄 New
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Anti-Fake Security Mode Selector */}
                   <div className="mt-3 rounded-xl border border-slate-200 bg-white p-2.5">
                     <div className="flex items-center justify-between">
                       <label className="text-[11px] font-extrabold text-slate-800">
@@ -915,28 +993,35 @@ export default function AdminPanel({
                       </span>
                     </div>
 
-                    <div className="mt-2 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
                       {[
                         {
                           id: 'both',
-                          title: 'Dual Protection',
-                          subtitle: 'GPS Perimeter + Unique Dynamic Code',
-                          badge: 'Recommended 🟢',
+                          title: 'Smart Hybrid (GPS + Code)',
+                          subtitle: '200m GPS auto-passes; outside/indoors asks Counter Code',
+                          badge: 'Best Shield 🟢',
                           color: 'border-emerald-500 bg-emerald-50 text-emerald-950 font-bold'
                         },
                         {
-                          id: 'token',
-                          title: 'Dynamic Code Only',
-                          subtitle: 'Single-use QR Passcode (No GPS needed)',
-                          badge: 'Indoor Safe 🔵',
+                          id: 'pin',
+                          title: 'Counter Code Only (No GPS)',
+                          subtitle: 'Zero GPS setup! Guests enter 4-digit Counter Code once',
+                          badge: 'Zero GPS 🔵',
                           color: 'border-blue-500 bg-blue-50 text-blue-950 font-bold'
                         },
                         {
                           id: 'gps',
-                          title: 'GPS Geofence Only',
-                          subtitle: '200m Map Perimeter Check',
-                          badge: 'GPS 🟠',
+                          title: 'Strict GPS Geofence Only',
+                          subtitle: 'Strictly blocks everyone outside 200m boundary',
+                          badge: 'GPS Only 🟠',
                           color: 'border-amber-500 bg-amber-50 text-amber-950 font-bold'
+                        },
+                        {
+                          id: 'token',
+                          title: 'Open Session (Quick Demo)',
+                          subtitle: 'Instant table ordering without GPS or Counter Code',
+                          badge: 'Demo Mode ⚪',
+                          color: 'border-slate-500 bg-slate-100 text-slate-900 font-bold'
                         }
                       ].map((m) => {
                         const active = ((hotelForm || hotel).securityMode || 'both') === m.id;

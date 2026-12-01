@@ -90,6 +90,7 @@ export default function App() {
         connected={scanq.connected}
         navigate={navigate}
         placeOrder={scanq.placeOrder}
+        verifyDiningPin={scanq.verifyDiningPin}
         sendServiceRequest={scanq.sendServiceRequest}
         submitFeedback={scanq.submitFeedback}
         lastEvent={lastEvent}
@@ -101,12 +102,14 @@ export default function App() {
     return (
       <KitchenPanel
         state={scanq.state}
+        slug={route.slug}
         connected={scanq.connected}
         navigate={navigate}
         verifyPin={scanq.verifyPin}
         updateOrderStatus={scanq.updateOrderStatus}
         resolveServiceRequest={scanq.resolveServiceRequest}
         deleteOrder={scanq.deleteOrder}
+        blockTableSession={scanq.blockTableSession}
         lastEvent={lastEvent}
       />
     );
@@ -131,6 +134,7 @@ export default function App() {
         updateMenuItem={scanq.updateMenuItem}
         deleteMenuItem={scanq.deleteMenuItem}
         releaseTable={scanq.releaseTable}
+        blockTableSession={scanq.blockTableSession}
         lastEvent={lastEvent}
       />
     );

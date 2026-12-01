@@ -1,16 +1,18 @@
 import React, { useState } from 'react';
 import { ChefHat, Clock, Volume2, VolumeX, ArrowLeft, CheckCircle2, BellRing } from 'lucide-react';
-import { playChime, speakHindiAlert, attachAudioUnlock } from '../hooks/useScanQ';
+import { playChime, speakHindiAlert, attachAudioUnlock, isAudioSuspended, unlockAudioExplicit } from '../hooks/useScanQ';
 import PinLock from './PinLock';
 
 export default function KitchenPanel({
   state,
+  slug = 'royal-spice',
   connected,
   navigate,
   verifyPin,
   updateOrderStatus,
   resolveServiceRequest,
   deleteOrder,
+  blockTableSession,
   lastEvent
 }) {
   const [unlocked, setUnlocked] = useState(
@@ -23,10 +25,31 @@ export default function KitchenPanel({
     }
     return true;
   });
+  const [audioNeedsTap, setAudioNeedsTap] = useState(() => isAudioSuspended());
+  const [dailyPin, setDailyPin] = useState('');
 
   const lastHandledEventRef = React.useRef(null);
 
-  const toggleSound = () => {
+  React.useEffect(() => {
+    if (!unlocked) return;
+    fetch(`/api/hotel/daily-pin?slug=${encodeURIComponent(slug)}`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.dailyDiningPin) setDailyPin(d.dailyDiningPin);
+      })
+      .catch(() => {});
+  }, [unlocked, slug, state?.hotel?.dailyPinDate]);
+
+  const handleActivateSoundBox = async () => {
+    await unlockAudioExplicit();
+    setAudioNeedsTap(false);
+    playChime('alert');
+    speakHindiAlert('order_created', { tableNumber: 1 });
+  };
+
+  const toggleSound = async () => {
+    await unlockAudioExplicit();
+    setAudioNeedsTap(false);
     setSoundOn((prev) => {
       const next = !prev;
       if (typeof window !== 'undefined') {
@@ -56,7 +79,30 @@ export default function KitchenPanel({
     }
   };
 
-  React.useEffect(() => attachAudioUnlock(), []);
+  React.useEffect(() => {
+    const cleanup = attachAudioUnlock();
+    const check = () => setAudioNeedsTap(isAudioSuspended());
+    window.addEventListener('pointerdown', check, { passive: true });
+    // Keep WebAudio context awake during long idle kitchen shifts
+    const ka = setInterval(() => {
+      if (soundOn) unlockAudioExplicit().then((ok) => ok && setAudioNeedsTap(false));
+    }, 15000);
+    return () => {
+      cleanup();
+      window.removeEventListener('pointerdown', check);
+      clearInterval(ka);
+    };
+  }, [soundOn]);
+
+  // Repeat alert chime every 20s while there are unacknowledged 'placed' orders
+  const pendingOrdersCount = (state?.orders || []).filter((o) => o.orderStatus === 'placed').length;
+  React.useEffect(() => {
+    if (!unlocked || !soundOn || pendingOrdersCount === 0) return;
+    const reminder = setInterval(() => {
+      playChime('alert');
+    }, 20000);
+    return () => clearInterval(reminder);
+  }, [unlocked, soundOn, pendingOrdersCount]);
 
   React.useEffect(() => {
     if (!lastEvent || lastEvent._uid === lastHandledEventRef.current) return;
@@ -139,6 +185,11 @@ export default function KitchenPanel({
                 <span className={connected ? 'text-emerald-400' : 'text-red-400'}>
                   {connected ? '● Live Synced' : '○ Reconnecting...'}
                 </span>
+                {dailyPin && (
+                  <span className="ml-2 inline-block rounded-md bg-orange-500/20 px-2 py-0.5 text-[10px] font-black text-orange-300 border border-orange-500/30">
+                    🔐 Counter Code: {dailyPin}
+                  </span>
+                )}
               </p>
             </div>
           </div>
@@ -202,6 +253,16 @@ export default function KitchenPanel({
       </header>
 
       <main className="mx-auto max-w-7xl p-4">
+        {soundOn && audioNeedsTap && (
+          <button
+            onClick={handleActivateSoundBox}
+            className="mb-4 flex w-full items-center justify-center gap-2 rounded-2xl border border-amber-400/50 bg-amber-500/20 px-4 py-3 text-xs font-black text-amber-200 animate-pulse hover:bg-amber-500/30"
+          >
+            <Volume2 className="h-4 w-4 text-amber-300" />
+            🔔 Tap Here Once to Activate Loud Kitchen Sound Box &amp; Hindi Voice Alerts!
+          </button>
+        )}
+
         {pendingRequests.length > 0 && (
           <div className="mb-6 rounded-2xl border border-orange-500/40 bg-orange-500/10 p-4">
             <div className="mb-2 flex items-center gap-2 text-sm font-bold text-orange-300">
@@ -411,16 +472,31 @@ export default function KitchenPanel({
                     </div>
 
                     {deleteOrder && (
-                      <button
-                        onClick={() => {
-                          if (window.confirm(`Reject / Cancel order ${order.id} for Table #${order.tableNumber}?`)) {
-                            deleteOrder(order.id);
-                          }
-                        }}
-                        className="w-full rounded-full border border-red-500/30 bg-red-500/10 py-1.5 text-[11px] font-bold text-red-400 hover:bg-red-500/20 transition-all"
-                      >
-                        ❌ Reject Fake / Cancel Order
-                      </button>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          onClick={() => {
+                            if (window.confirm(`Reject / Cancel order ${order.id} for Table #${order.tableNumber}?`)) {
+                              deleteOrder(order.id);
+                            }
+                          }}
+                          className="rounded-full border border-red-500/30 bg-red-500/10 py-1.5 text-[11px] font-bold text-red-400 hover:bg-red-500/20 transition-all"
+                        >
+                          ❌ Cancel Order
+                        </button>
+                        {blockTableSession && (
+                          <button
+                            onClick={async () => {
+                              if (window.confirm(`Block device & cancel fake order ${order.id} on Table #${order.tableNumber}?`)) {
+                                await blockTableSession(order.tableNumber);
+                                await deleteOrder(order.id);
+                              }
+                            }}
+                            className="rounded-full border border-red-600/50 bg-red-600/20 py-1.5 text-[11px] font-extrabold text-red-300 hover:bg-red-600/30 transition-all"
+                          >
+                            🚫 Block Spammer
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
                 )}
