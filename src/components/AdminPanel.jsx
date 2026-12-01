@@ -583,9 +583,13 @@ export default function AdminPanel({
 
                         {isOccupied && (
                           <div className="mt-2.5 space-y-1.5">
-                            <div className="flex items-center gap-1.5 rounded-xl bg-orange-100/80 px-2.5 py-1 text-[11px] font-extrabold text-orange-950">
-                              <span>👤</span>
-                              <span>Seated: <strong>{sessionInfo?.guestName || 'Guest'}</strong></span>
+                            <div className="flex items-center justify-between gap-1.5 rounded-xl bg-orange-100/80 px-2.5 py-1 text-[11px] font-extrabold text-orange-950">
+                              <span>👤 Seated: <strong>{sessionInfo?.guestName || 'Guest'}</strong></span>
+                              {(sessionInfo?.familyCount || 1) > 1 && (
+                                <span className="rounded-full bg-white/80 px-1.5 py-0.5 text-[9px] font-black text-orange-800">
+                                  👥 {sessionInfo.familyCount} Devices
+                                </span>
+                              )}
                             </div>
                             {sessionInfo?.passcode && (
                               <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[10px]">
@@ -599,7 +603,11 @@ export default function AdminPanel({
                                       : 'bg-amber-100 text-amber-800'
                                   }`}
                                 >
-                                  {sessionInfo.codeVerified ? '✅ Verified' : '⏳ Entering'}
+                                  {sessionInfo.codeVerified
+                                    ? sessionInfo.expiresAt
+                                      ? `⏳ ${Math.max(1, Math.ceil((sessionInfo.expiresAt - Date.now()) / 60000))}m left`
+                                      : '✅ Verified'
+                                    : '⏳ Entering'}
                                 </span>
                               </div>
                             )}
@@ -1150,6 +1158,41 @@ export default function AdminPanel({
                         setGeoStatusMsg(nextVal ? '🔐 Table Lock ON (Scan Approval Active)' : '🔓 Table Lock OFF');
                       }}
                     />
+                  </div>
+
+                  {/* Family Auto-Open Dining Timer Duration */}
+                  <div className="border-t border-slate-200 pt-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-extrabold text-slate-800">
+                        ⏳ Dining Timer (Family Auto-Open Window):
+                      </span>
+                      <span className="text-[10px] font-black text-orange-600">
+                        {(hotelForm || hotel).diningSessionMinutes || 60} mins
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-slate-500">
+                      Same table family members auto-open without OTP until bill turns Green or timer ends.
+                    </p>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {[30, 60, 90, 120].map((mins) => (
+                        <button
+                          key={mins}
+                          type="button"
+                          onClick={async () => {
+                            setHotelForm({ ...(hotelForm || hotel), diningSessionMinutes: mins });
+                            await updateHotel({ diningSessionMinutes: mins });
+                            setGeoStatusMsg(`⏳ Dining Timer set to ${mins} minutes!`);
+                          }}
+                          className={`rounded-full px-2.5 py-1 text-[10px] font-bold transition ${
+                            Number((hotelForm || hotel).diningSessionMinutes || 60) === mins
+                              ? 'bg-orange-500 text-white'
+                              : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+                          }`}
+                        >
+                          {mins} mins
+                        </button>
+                      ))}
+                    </div>
                   </div>
 
                   {geoStatusMsg && (

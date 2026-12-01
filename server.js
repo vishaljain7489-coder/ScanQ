@@ -93,6 +93,7 @@ function createDefaultRestaurant(slug = 'royal-spice', name = 'Royal Spice Kitch
       adminPin: '1234',
       kitchenPin: '1234',
       tableLockEnabled: true,
+      diningSessionMinutes: 60,
       geoFence: { enabled: true, lat: null, lng: null, radiusMeters: 100 }
     },
     subscription: {
@@ -154,6 +155,7 @@ function normalizeStore(store) {
   for (const r of Object.values(store.restaurants)) {
     if (!r.hotel) r.hotel = {};
     if (r.hotel.tableLockEnabled === undefined) r.hotel.tableLockEnabled = true;
+    if (!r.hotel.diningSessionMinutes) r.hotel.diningSessionMinutes = 60;
     if (!r.hotel.geoFence) r.hotel.geoFence = { enabled: true, lat: null, lng: null, radiusMeters: 100 };
     if (!Array.isArray(r.outsideAttempts)) r.outsideAttempts = [];
     if (!r.tableApprovals) r.tableApprovals = {};
@@ -264,12 +266,28 @@ function recordOutsideAttempt(tenant, { tableNumber, guestName = 'Guest', latitu
   return entry;
 }
 
+function pruneExpiredTableSession(tenant, tableNumber) {
+  if (!tenant?.tableSessions) return null;
+  const s = tenant.tableSessions[Number(tableNumber)];
+  if (s?.status === 'occupied' && s?.expiresAt && Date.now() > Number(s.expiresAt)) {
+    rotateTableSession(tenant, Number(tableNumber), true);
+    broadcast(tenant.slug, 'table_released', { tableNumber: Number(tableNumber), expired: true });
+    return null;
+  }
+  return s || null;
+}
+
 function getTenant(req) {
   const slug = req.query.slug || req.body?.slug || saasStore.defaultSlug;
   const tenant = saasStore.restaurants[slug] || saasStore.restaurants[saasStore.defaultSlug];
   if (tenant?.subscription?.status === 'active' && !isSubscriptionActive(tenant.subscription)) {
     tenant.subscription.status = 'expired';
     saveStore();
+  }
+  if (tenant?.tableSessions) {
+    for (const t of Object.keys(tenant.tableSessions)) {
+      pruneExpiredTableSession(tenant, Number(t));
+    }
   }
   return tenant;
 }
@@ -435,7 +453,7 @@ app.post('/api/table/request-access', (req, res) => {
 
   tenant.tableSessions = tenant.tableSessions || {};
   tenant.tableApprovals = tenant.tableApprovals || {};
-  const current = tenant.tableSessions[table];
+  const current = pruneExpiredTableSession(tenant, table);
   const gf = tenant.hotel.geoFence;
   let distMeters = null;
 
@@ -472,7 +490,31 @@ app.post('/api/table/request-access', (req, res) => {
     }
   }
 
-  // 2. Resume if device already holds the approved active session token for this table
+  // 2. Family / Group Same-Table Auto-Open Window:
+  // While table session is actively verified & timer hasn't expired (nor paid/Green),
+  // any family member at the same table (inside GPS circle) auto-opens WITHOUT needing new Approval or Code!
+  if (current?.status === 'occupied' && current?.codeVerified === true) {
+    const isNewFamilyDevice = !existingToken || String(existingToken).trim() !== String(current.token).trim();
+    if (isNewFamilyDevice) {
+      current.familyCount = (current.familyCount || 1) + 1;
+      saveStore();
+      broadcast(tenant.slug, 'table_family_joined', { tableNumber: table, familyCount: current.familyCount });
+    }
+    return res.json({
+      status: 'approved',
+      familyAutoJoined: isNewFamilyDevice,
+      tableNumber: table,
+      guestName: current.guestName || guestName,
+      sessionToken: current.token,
+      sessionCode: current.code,
+      distanceMeters: distMeters ?? current.distanceMeters,
+      gpsVerifiedOnApprove: true,
+      codeVerified: true,
+      expiresAt: current.expiresAt || null
+    });
+  }
+
+  // 2b. Resume if original device already holds the approved session token (entering code stage)
   if (existingToken && current?.token === String(existingToken).trim() && current?.status === 'occupied') {
     return res.json({
       status: 'approved',
@@ -483,6 +525,7 @@ app.post('/api/table/request-access', (req, res) => {
       distanceMeters: current.distanceMeters ?? distMeters,
       gpsVerifiedOnApprove: Boolean(current.gpsVerifiedOnApprove),
       codeVerified: Boolean(current.codeVerified),
+      expiresAt: current.expiresAt || null,
       passcode: current.gpsVerifiedOnApprove ? current.passcode : undefined
     });
   }
@@ -600,13 +643,13 @@ app.get('/api/table/access-status', (req, res) => {
   const token = String(req.query.token || '').trim();
   if (!table) return res.status(400).json({ error: 'Table required' });
 
-  const session = tenant.tableSessions?.[table];
+  const session = pruneExpiredTableSession(tenant, table);
   const approval = tenant.tableApprovals?.[table];
 
   if (token && tenant.blacklistedTokens?.includes(token)) {
     return res.json({ status: 'denied', tableNumber: table });
   }
-  if (session?.status === 'occupied' && (!token || session.token === token)) {
+  if (session?.status === 'occupied' && (session.codeVerified || !token || session.token === token)) {
     return res.json({
       status: 'approved',
       tableNumber: table,
@@ -615,6 +658,7 @@ app.get('/api/table/access-status', (req, res) => {
       guestName: session.guestName,
       gpsVerifiedOnApprove: Boolean(session.gpsVerifiedOnApprove),
       codeVerified: Boolean(session.codeVerified),
+      expiresAt: session.expiresAt || null,
       passcode: session.gpsVerifiedOnApprove ? session.passcode : undefined,
       distanceMeters: session.distanceMeters ?? null
     });
@@ -763,7 +807,7 @@ app.post('/api/table/verify-code', (req, res) => {
   const table = Number(tableNumber);
   if (!table) return res.status(400).json({ error: 'Table number required' });
 
-  const session = tenant.tableSessions?.[table];
+  const session = pruneExpiredTableSession(tenant, table);
   if (!session || session.status !== 'occupied' || (sessionToken && session.token !== String(sessionToken).trim())) {
     return res.status(403).json({ error: 'Table session not approved. Please rescan QR.' });
   }
@@ -774,11 +818,24 @@ app.post('/api/table/verify-code', (req, res) => {
     return res.status(403).json({ error: 'Wrong 4-Digit Code! Please type the exact code shown in the box.' });
   }
 
+  const diningMinutes = Math.max(10, Math.min(240, Number(tenant.hotel.diningSessionMinutes) || 60));
   session.codeVerified = true;
   session.verifiedAt = new Date().toISOString();
+  session.expiresAt = Date.now() + diningMinutes * 60 * 1000;
+  session.familyCount = session.familyCount || 1;
   saveStore();
-  broadcast(tenant.slug, 'table_code_verified', { tableNumber: table });
-  res.json({ ok: true, codeVerified: true, tableNumber: table });
+  broadcast(tenant.slug, 'table_code_verified', {
+    tableNumber: table,
+    expiresAt: session.expiresAt,
+    diningSessionMinutes: diningMinutes
+  });
+  res.json({
+    ok: true,
+    codeVerified: true,
+    tableNumber: table,
+    expiresAt: session.expiresAt,
+    diningSessionMinutes: diningMinutes
+  });
 });
 
 // Admin: Deny Table QR Scan (Blocks Website Opening for Guest)
@@ -1053,7 +1110,7 @@ app.post('/api/auth/verify', (req, res) => {
 
 app.put('/api/hotel', (req, res) => {
   const tenant = getTenant(req);
-  const { name, tagline, totalTables, gstPercent, upiId, adminPin, kitchenPin, ownerPassword, geoFence, tableLockEnabled } = req.body;
+  const { name, tagline, totalTables, gstPercent, upiId, adminPin, kitchenPin, ownerPassword, geoFence, tableLockEnabled, diningSessionMinutes } = req.body;
   tenant.hotel = {
     ...tenant.hotel,
     ...(name !== undefined ? { name } : {}),
@@ -1064,7 +1121,8 @@ app.put('/api/hotel', (req, res) => {
     ...(adminPin !== undefined && adminPin.trim() ? { adminPin: adminPin.trim() } : {}),
     ...(kitchenPin !== undefined && kitchenPin.trim() ? { kitchenPin: kitchenPin.trim() } : {}),
     ...(geoFence !== undefined ? { geoFence } : {}),
-    ...(tableLockEnabled !== undefined ? { tableLockEnabled: Boolean(tableLockEnabled) } : {})
+    ...(tableLockEnabled !== undefined ? { tableLockEnabled: Boolean(tableLockEnabled) } : {}),
+    ...(diningSessionMinutes !== undefined ? { diningSessionMinutes: Math.max(10, Math.min(240, Number(diningSessionMinutes) || 60)) } : {})
   };
   if (ownerPassword !== undefined && ownerPassword.trim()) {
     tenant.subscription.ownerPassword = ownerPassword.trim();
@@ -1209,14 +1267,14 @@ app.post('/api/orders', (req, res) => {
   }
 
   tenant.tableSessions = tenant.tableSessions || {};
-  let activeSession = tenant.tableSessions[Number(tableNumber)];
+  let activeSession = pruneExpiredTableSession(tenant, Number(tableNumber));
 
   // 2. Table Lock & Random Code Verification Check
   if (tenant.hotel.tableLockEnabled !== false) {
     if (!activeSession || activeSession.status !== 'occupied') {
       return res.status(403).json({
         tableLocked: true,
-        error: `Table #${tableNumber} is locked. Ask restaurant admin to approve your QR scan.`
+        error: `Table #${tableNumber} is locked (settled or timer expired). Please scan Table QR again for approval.`
       });
     }
     if (activeSession.token && sessionToken && String(activeSession.token).trim() !== String(sessionToken).trim()) {
@@ -1405,10 +1463,11 @@ app.post('/api/orders/:id/confirm-payment', (req, res) => {
   order.paymentStatus = 'paid';
   order.billGenerated = true;
   order.paidAt = new Date().toISOString();
-  // Release table session & rotate code so customer cannot reorder after leaving
+  // Release table session, clear timer & re-lock QR for next customer
   rotateTableSession(tenant, order.tableNumber, true);
   saveStore();
   broadcast(tenant.slug, 'payment_confirmed', order);
+  broadcast(tenant.slug, 'table_released', { tableNumber: order.tableNumber, settled: true });
   res.json(order);
 });
 
@@ -1424,10 +1483,11 @@ app.post('/api/orders/table/:tableNumber/confirm-all', (req, res) => {
       updated.push(order);
     }
   }
-  // Release table session & rotate code on settlement
+  // Release table session, clear timer & re-lock QR on settlement
   rotateTableSession(tenant, tableNum, true);
   saveStore();
   broadcast(tenant.slug, 'payment_confirmed', { tableNumber: tableNum, updated });
+  broadcast(tenant.slug, 'table_released', { tableNumber: tableNum, settled: true });
   res.json({ ok: true, updatedCount: updated.length });
 });
 

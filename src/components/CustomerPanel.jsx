@@ -155,6 +155,9 @@ export default function CustomerPanel({
   const [codeInput, setCodeInput] = useState('');
   const [codeError, setCodeError] = useState('');
   const [verifyingCode, setVerifyingCode] = useState(false);
+  const [sessionExpiresAt, setSessionExpiresAt] = useState(null);
+  const [minutesLeft, setMinutesLeft] = useState(null);
+  const [sessionSettledLocked, setSessionSettledLocked] = useState(false);
   const [cartError, setCartError] = useState('');
   const [requestingAccess, setRequestingAccess] = useState(false);
   const coordsRef = React.useRef(null);
@@ -313,6 +316,15 @@ export default function CustomerPanel({
         if (res?.gpsVerifiedOnApprove) setGpsTrackedAfterApprove(true);
         if (res?.passcode) setGeneratedPasscode(res.passcode);
         if (res?.codeVerified) setCodeVerified(true);
+        if (res?.expiresAt) setSessionExpiresAt(res.expiresAt);
+        setSessionSettledLocked(false);
+        if (res?.familyAutoJoined) {
+          setToast({
+            title: 'Table Already Active 👨‍👩‍👧‍👦',
+            message: 'Same table session unlocked automatically — start ordering!',
+            tone: 'emerald'
+          });
+        }
         setAccessStatus(res?.status || 'approved');
       } catch (err) {
         if (err.data?.outsideFence) {
@@ -369,6 +381,7 @@ export default function CustomerPanel({
             if (data.gpsVerifiedOnApprove) setGpsTrackedAfterApprove(true);
             if (data.passcode) setGeneratedPasscode(data.passcode);
             if (data.codeVerified) setCodeVerified(true);
+            if (data.expiresAt) setSessionExpiresAt(data.expiresAt);
             playChime('success');
           } else if (data.status === 'denied') {
             setAccessStatus('denied');
@@ -422,16 +435,24 @@ export default function CustomerPanel({
     } else if (type === 'table_released' && payload?.tableNumber === tableNumber) {
       localStorage.removeItem(`resto_session_${slug}_${tableNumber}`);
       setSessionToken('');
+      setSessionExpiresAt(null);
+      setMinutesLeft(null);
       setGpsTrackedAfterApprove(false);
       setGeneratedPasscode('');
-      setCodeVerified(false);
       setCodeInput('');
       accessRequestedRef.current = false;
       postGpsTriggeredRef.current = false;
-      if (payload?.blocked) {
-        setAccessStatus('denied');
+      if (payload?.settled) {
+        // Bill paid & Green! Keep Paid Bill viewable on Orders tab, while locking table for any new ordering
+        setSessionSettledLocked(true);
+        setCartOpen(false);
       } else {
-        setAccessStatus('checking');
+        setCodeVerified(false);
+        if (payload?.blocked) {
+          setAccessStatus('denied');
+        } else {
+          setAccessStatus('checking');
+        }
       }
     }
   }, [lastEvent, tableNumber, slug]);
@@ -441,17 +462,47 @@ export default function CustomerPanel({
     if (!state) return;
     const ses = state.tableSessions?.[tableNumber];
     const app = state.tableApprovals?.[tableNumber];
-    if (ses?.status === 'occupied' && sessionToken && ses?.token === sessionToken) {
+    if (ses?.status === 'occupied' && (ses.codeVerified || (sessionToken && ses?.token === sessionToken))) {
       setAccessStatus('approved');
+      setSessionSettledLocked(false);
       if (ses.gpsVerifiedOnApprove) setGpsTrackedAfterApprove(true);
       if (ses.gpsVerifiedOnApprove && ses.passcode) setGeneratedPasscode(ses.passcode);
       if (ses.codeVerified) setCodeVerified(true);
+      if (ses.expiresAt) setSessionExpiresAt(ses.expiresAt);
     } else if (app && (!sessionToken || app.token === sessionToken)) {
       if (app.status === 'approved') setAccessStatus('approved');
       else if (app.status === 'denied') setAccessStatus('denied');
       else if (app.status === 'pending') setAccessStatus('pending');
     }
   }, [state, tableNumber, sessionToken]);
+
+  // Auto-countdown timer: re-lock table as soon as dining window ends
+  React.useEffect(() => {
+    if (!sessionExpiresAt) {
+      setMinutesLeft(null);
+      return;
+    }
+    const tick = () => {
+      const diff = sessionExpiresAt - Date.now();
+      if (diff <= 0) {
+        setMinutesLeft(0);
+        localStorage.removeItem(`resto_session_${slug}_${tableNumber}`);
+        setSessionToken('');
+        setSessionExpiresAt(null);
+        setGpsTrackedAfterApprove(false);
+        setGeneratedPasscode('');
+        setCodeVerified(false);
+        accessRequestedRef.current = false;
+        postGpsTriggeredRef.current = false;
+        setAccessStatus('checking');
+      } else {
+        setMinutesLeft(Math.ceil(diff / 60000));
+      }
+    };
+    tick();
+    const id = setInterval(tick, 15000);
+    return () => clearInterval(id);
+  }, [sessionExpiresAt, slug, tableNumber]);
 
   // Step 2 -> Step 3: When Admin approves, immediately track live GPS & generate Random Code Box
   const runPostApproveGpsTrack = React.useCallback(async () => {
@@ -969,11 +1020,13 @@ export default function CustomerPanel({
             setVerifyingCode(true);
             setCodeError('');
             try {
-              await verifyTableCode({
+              const vRes = await verifyTableCode({
                 tableNumber,
                 sessionToken,
                 code: codeInput.trim()
               });
+              if (vRes?.expiresAt) setSessionExpiresAt(vRes.expiresAt);
+              setSessionSettledLocked(false);
               setCodeVerified(true);
               playChime('success');
             } catch (err) {
@@ -1012,6 +1065,28 @@ export default function CustomerPanel({
 
   return (
     <div className="mx-auto min-h-screen max-w-md bg-[#FFFBF7] pb-24 shadow-2xl">
+      {/* Settled / Green Bill Banner: Keeps Paid Bill viewable while QR is Re-Locked */}
+      {sessionSettledLocked && (
+        <div className="sticky top-0 z-40 flex items-center justify-between gap-2 bg-emerald-700 px-3.5 py-2 text-white shadow-md">
+          <div className="text-[11px] font-bold">
+            🟢 Bill Paid &amp; Table Re-Locked! Scan QR again for a fresh order.
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setSessionSettledLocked(false);
+              setCodeVerified(false);
+              accessRequestedRef.current = false;
+              postGpsTriggeredRef.current = false;
+              setAccessStatus('checking');
+              requestAccessNow(true);
+            }}
+            className="shrink-0 rounded-full bg-white px-2.5 py-1 text-[10px] font-black text-emerald-800"
+          >
+            🔒 New Order
+          </button>
+        </div>
+      )}
       {/* Dark Charcoal Header (Matches ScanQ Mockup) */}
       <header className="sticky top-0 z-30 bg-[#141414] px-4 py-3 text-white shadow-md">
         <div className="flex items-center justify-between">
@@ -1028,7 +1103,7 @@ export default function CustomerPanel({
 
           <div className="flex items-center gap-2">
             <span className="rounded-full bg-orange-500/20 px-2.5 py-1 text-[11px] font-bold text-orange-300 border border-orange-500/40">
-              Table #{tableNumber}
+              Table #{tableNumber}{minutesLeft != null && !sessionSettledLocked ? ` • ⏳${minutesLeft}m` : ''}
             </span>
             <button
               onClick={enableNotifications}

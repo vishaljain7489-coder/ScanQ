@@ -425,10 +425,10 @@ export function useScanQ(onEventCallback, slug = 'royal-spice') {
         .map((a) => `${a.tableNumber}:${a.status}:${a.requestId}:${a.passcode || ''}:${a.distanceMeters ?? ''}`)
         .join('|');
       const sesSig = Object.entries(freshState.tableSessions || {})
-        .map(([k, v]) => `${k}:${v?.status}:${v?.token || ''}:${v?.gpsVerifiedOnApprove}:${v?.codeVerified}:${v?.passcode || ''}`)
+        .map(([k, v]) => `${k}:${v?.status}:${v?.token || ''}:${v?.gpsVerifiedOnApprove}:${v?.codeVerified}:${v?.passcode || ''}:${v?.expiresAt || ''}:${v?.familyCount || 1}`)
         .join('|');
       const gf = freshState.hotel?.geoFence || {};
-      const geoSig = `${gf.enabled}:${gf.lat}:${gf.lng}:${gf.radiusMeters}:${freshState.hotel?.tableLockEnabled}`;
+      const geoSig = `${gf.enabled}:${gf.lat}:${gf.lng}:${gf.radiusMeters}:${freshState.hotel?.tableLockEnabled}:${freshState.hotel?.diningSessionMinutes || 60}`;
       const outSig = `${freshState.outsideAttempts?.length || 0}:${freshState.outsideAttempts?.[0]?.id || ''}`;
       const hash = `${freshState.orders?.length || 0}#${orderSig}#${reqSig}#${appSig}#${sesSig}#${geoSig}#${outSig}`;
 
