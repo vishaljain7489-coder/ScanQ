@@ -17,10 +17,14 @@ import {
   Star,
   Volume2,
   VolumeX,
-  Map
+  Map,
+  Shield,
+  Lock,
+  Unlock,
+  MapPin
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
-import { playChime, speakHindiAlert, attachAudioUnlock, unlockAudioExplicit, calcDistanceMeters, captureAccurateGPS } from '../hooks/useScanQ';
+import { speakHindiAlert, attachAudioUnlock, unlockAudioExplicit } from '../hooks/useScanQ';
 import PinLock from './PinLock';
 import GeoFenceMapModal from './GeoFenceMapModal';
 
@@ -40,35 +44,16 @@ export default function AdminPanel({
   addMenuItem,
   updateMenuItem,
   deleteMenuItem,
+  approveTableAccess,
+  denyTableAccess,
   releaseTable,
   blockTableSession,
+  clearOutsideAttempts,
   lastEvent
 }) {
   const [unlocked, setUnlocked] = useState(
     () => typeof window !== 'undefined' && sessionStorage.getItem(`scanq_admin_${slug}`) === '1'
   );
-  const [dailyPin, setDailyPin] = useState('');
-
-  React.useEffect(() => {
-    if (!unlocked) return;
-    fetch(`/api/hotel/daily-pin?slug=${encodeURIComponent(slug)}`)
-      .then((r) => r.json())
-      .then((d) => {
-        if (d?.dailyDiningPin) setDailyPin(d.dailyDiningPin);
-      })
-      .catch(() => {});
-  }, [unlocked, slug, state?.hotel?.dailyPinDate]);
-
-  const rotateDailyPin = async () => {
-    try {
-      const res = await fetch(`/api/hotel/rotate-pin?slug=${encodeURIComponent(slug)}`, { method: 'POST' });
-      const data = await res.json();
-      if (data?.dailyDiningPin) {
-        setDailyPin(data.dailyDiningPin);
-        setGeoStatusMsg(`✅ New Today's Dining Code generated: ${data.dailyDiningPin}`);
-      }
-    } catch {}
-  };
   // Mobile-first bottom nav tabs: 'tables' | 'orders' | 'alerts' | 'menu' | 'qrcodes'
   const [tab, setTab] = useState('tables');
   const [soundOn, setSoundOn] = useState(() => {
@@ -94,59 +79,7 @@ export default function AdminPanel({
   const [recentlyPaidTables, setRecentlyPaidTables] = useState({});
   const [hotelForm, setHotelForm] = useState(null);
   const [geoStatusMsg, setGeoStatusMsg] = useState('');
-  const [liveAdminDist, setLiveAdminDist] = useState(null);
-  const [liveAdminAcc, setLiveAdminAcc] = useState(null);
-  const [autoMeasure, setAutoMeasure] = useState(false);
-  const [showManualGps, setShowManualGps] = useState(false);
   const [showMapModal, setShowMapModal] = useState(false);
-  const [manualLat, setManualLat] = useState('');
-  const [manualLng, setManualLng] = useState('');
-
-
-
-  const activeGeo = (hotelForm || state?.hotel)?.geoFence;
-  const gfLat = activeGeo?.lat ?? null;
-  const gfLng = activeGeo?.lng ?? null;
-
-  React.useEffect(() => {
-    if (tab !== 'menu' || gfLat == null || gfLng == null || !navigator.geolocation) {
-      setLiveAdminDist(null);
-      setLiveAdminAcc(null);
-      return;
-    }
-    try {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          const d = Math.round(calcDistanceMeters(gfLat, gfLng, pos.coords.latitude, pos.coords.longitude));
-          setLiveAdminDist(d);
-          setLiveAdminAcc(Math.round(pos.coords.accuracy || 25));
-        },
-        () => {},
-        { enableHighAccuracy: false, maximumAge: 60000, timeout: 10000 }
-      );
-    } catch {}
-
-    const watchId = navigator.geolocation.watchPosition(
-      (pos) => {
-        const d = Math.round(calcDistanceMeters(gfLat, gfLng, pos.coords.latitude, pos.coords.longitude));
-        setLiveAdminDist(d);
-        setLiveAdminAcc(Math.round(pos.coords.accuracy || 0));
-        if (autoMeasure) {
-          const nextRadius = Math.max(5, d);
-          setHotelForm((prev) => {
-            const base = prev || state?.hotel || {};
-            return {
-              ...base,
-              geoFence: { ...(base.geoFence || {}), enabled: true, lat: gfLat, lng: gfLng, radiusMeters: nextRadius }
-            };
-          });
-        }
-      },
-      () => {},
-      { enableHighAccuracy: true, maximumAge: 3000, timeout: 20000 }
-    );
-    return () => navigator.geolocation.clearWatch(watchId);
-  }, [tab, gfLat, gfLng, autoMeasure]);
   const [newItem, setNewItem] = useState({
     categoryId: 'cat-roti',
     name: '',
@@ -176,6 +109,8 @@ export default function AdminPanel({
       lastEvent.type === 'order_created' ||
       lastEvent.type === 'service_request' ||
       lastEvent.type === 'feedback_added' ||
+      lastEvent.type === 'table_access_requested' ||
+      lastEvent.type === 'outside_attempt' ||
       (lastEvent.type === 'order_updated' && lastEvent.payload?.isAddOn)
     ) {
       speakHindiAlert(lastEvent.type, lastEvent.payload);
@@ -196,6 +131,13 @@ export default function AdminPanel({
   const feedbacks = state?.feedbacks || [];
   const recycleBin = state?.recycleBin || [];
   const tableTokens = state?.tableTokens || {};
+  const outsideAttempts = state?.outsideAttempts || [];
+  const tableApprovals = state?.tableApprovals || {};
+  const pendingApprovals = useMemo(
+    () => Object.values(tableApprovals).filter((a) => a && a.status === 'pending'),
+    [tableApprovals]
+  );
+  const tableLockEnabled = hotel.tableLockEnabled !== false;
   const [showRecycle, setShowRecycle] = useState(false);
   const [purgeTarget, setPurgeTarget] = useState(null);
   const [purgePin, setPurgePin] = useState('');
@@ -341,11 +283,6 @@ export default function AdminPanel({
                 <span className={connected ? 'text-emerald-400' : 'text-red-400'}>
                   {connected ? '● Live' : '○ Offline'}
                 </span>
-                {dailyPin && (
-                  <span className="ml-2 inline-block rounded bg-orange-500/20 px-1.5 py-0.5 text-[9px] font-black text-orange-300 border border-orange-500/40">
-                    🔐 Code: {dailyPin}
-                  </span>
-                )}
               </p>
             </div>
           </div>
@@ -381,6 +318,53 @@ export default function AdminPanel({
       </header>
 
       <main className="mx-auto max-w-5xl px-4 pt-4">
+        {/* Sticky Live QR Scan Approval Alerts (Approve / Deny Customer Table Access) */}
+        {pendingApprovals.length > 0 && (
+          <div className="no-print mb-4 space-y-2">
+            {pendingApprovals.map((req) => (
+              <div
+                key={req.requestId || req.tableNumber}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-amber-400 bg-amber-50 p-3.5 shadow-md"
+              >
+                <div className="flex items-start gap-2.5">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-lg text-white animate-pulse">
+                    🔔
+                  </div>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-sm font-black text-slate-900">
+                        Table #{req.tableNumber} QR Scan Approval
+                      </span>
+                      <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-extrabold text-emerald-800">
+                        {req.distanceMeters != null ? `📍 ${req.distanceMeters}m inside` : '📍 GPS Allowed'}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[11px] font-semibold text-slate-600">
+                      Guest: <strong>{req.guestName || 'Guest'}</strong> • {req.deviceLabel || 'Mobile'} • ⏰ {req.timeIST} ({req.dateIST})
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => approveTableAccess && approveTableAccess(req.tableNumber)}
+                    className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-500 active:scale-95 transition"
+                  >
+                    ✅ Approve (Open Menu)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => denyTableAccess && denyTableAccess(req.tableNumber)}
+                    className="rounded-xl bg-red-600 px-4 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-red-500 active:scale-95 transition"
+                  >
+                    🚫 Deny
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
         {/* Compact Mobile-First KPI Strip */}
         <div className="no-print grid grid-cols-2 gap-2.5 sm:grid-cols-4">
           <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3">
@@ -460,21 +444,58 @@ export default function AdminPanel({
         {/* TAB 1: TABLES (Mobile-First Grid) */}
         {tab === 'tables' && (
           <div className="mt-4">
-            <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
-              Live Tables (Red = Payment Due • Green = Paid)
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-2xs">
+              <div>
+                <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                  Live Tables (Red = Payment Due • Green = Paid)
+                </h2>
+                <p className="text-[10px] text-slate-500">
+                  {hotel.geoFence?.lat
+                    ? `🟢 Map Circle Active: ${hotel.geoFence.radiusMeters || 100}m around restaurant`
+                    : '⚠️ Set your restaurant location on Map to block outside fake orders'}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => updateHotel({ tableLockEnabled: !tableLockEnabled })}
+                  className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-extrabold transition ${
+                    tableLockEnabled
+                      ? 'bg-slate-900 text-white shadow-xs'
+                      : 'border border-slate-300 bg-slate-100 text-slate-600'
+                  }`}
+                >
+                  {tableLockEnabled ? <Lock className="h-3.5 w-3.5 text-orange-400" /> : <Unlock className="h-3.5 w-3.5" />}
+                  Table Lock: {tableLockEnabled ? 'ON' : 'OFF'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowMapModal(true)}
+                  className="flex items-center gap-1.5 rounded-xl bg-orange-500 px-3 py-1.5 text-[11px] font-extrabold text-white shadow-xs hover:bg-orange-600 transition"
+                >
+                  <Map className="h-3.5 w-3.5" />
+                  {hotel.geoFence?.lat ? `Map Circle (${hotel.geoFence.radiusMeters || 100}m)` : 'Set Map Circle 📍'}
+                </button>
+              </div>
+            </div>
+
             <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
               {tableSummaries.map((t) => {
                 const hasPending = t.pendingTotal > 0;
                 const isBlinkingGreen = t.recentlyPaid;
                 const sessionInfo = state?.tableSessions?.[t.tableNum];
+                const approvalInfo = tableApprovals?.[t.tableNum];
+                const isPendingApproval = approvalInfo?.status === 'pending';
+                const isDenied = approvalInfo?.status === 'denied';
                 const isOccupied = sessionInfo?.status === 'occupied';
 
                 return (
                   <div
                     key={t.tableNum}
                     className={`flex flex-col justify-between rounded-2xl border p-5 shadow-sm transition-all duration-200 ${
-                      hasPending
+                      isPendingApproval
+                        ? 'border-amber-400 bg-amber-50/80 ring-2 ring-amber-400/40'
+                        : hasPending
                         ? 'border-red-300 bg-red-50/70 ring-1 ring-red-400/30'
                         : isBlinkingGreen
                         ? 'animate-pulse border-emerald-500 bg-emerald-50 ring-2 ring-emerald-400/50'
@@ -484,7 +505,11 @@ export default function AdminPanel({
                     <div>
                       <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                         <span className="text-base font-extrabold text-slate-900">Table #{t.tableNum}</span>
-                        {hasPending ? (
+                        {isPendingApproval ? (
+                          <span className="rounded-full bg-amber-500 px-2.5 py-1 text-[10px] font-black text-white shadow-xs">
+                            ⏳ APPROVAL
+                          </span>
+                        ) : hasPending ? (
                           <span className="rounded-full bg-red-600 px-3 py-1 text-xs font-black text-white shadow-xs">
                             RED • DUE
                           </span>
@@ -492,15 +517,32 @@ export default function AdminPanel({
                           <span className="rounded-full bg-emerald-600 px-3 py-1 text-xs font-black text-white shadow-xs">
                             GREEN • PAID
                           </span>
+                        ) : isOccupied ? (
+                          <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-[10px] font-extrabold text-emerald-800">
+                            🔓 Unlocked
+                          </span>
+                        ) : isDenied ? (
+                          <span className="rounded-full bg-red-100 px-2.5 py-1 text-[10px] font-extrabold text-red-700">
+                            ⛔ Denied
+                          </span>
                         ) : (
-                          <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-500">
-                            Free
+                          <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-bold text-slate-500">
+                            {tableLockEnabled ? '🔒 Locked' : 'Free'}
                           </span>
                         )}
                       </div>
 
                       <div className="py-3">
-                        {hasPending ? (
+                        {isPendingApproval ? (
+                          <div className="space-y-1">
+                            <p className="text-xs font-extrabold text-amber-900">
+                              🔔 Guest scanned QR! Approve?
+                            </p>
+                            <p className="text-[11px] font-semibold text-slate-600">
+                              {approvalInfo.guestName || 'Guest'} • {approvalInfo.distanceMeters != null ? `${approvalInfo.distanceMeters}m away` : 'GPS Allowed'}
+                            </p>
+                          </div>
+                        ) : hasPending ? (
                           <div>
                             <p className="text-xs font-bold text-slate-600">
                               {t.pendingOrders.length} Active Order{t.pendingOrders.length > 1 ? 's' : ''}
@@ -516,8 +558,14 @@ export default function AdminPanel({
                             </p>
                             <p className="text-[11px] font-semibold text-emerald-600">Auto-resetting soon...</p>
                           </div>
+                        ) : isDenied ? (
+                          <p className="text-xs font-semibold text-red-600">
+                            Last scan denied. Clear table for next guest.
+                          </p>
                         ) : (
-                          <p className="text-xs font-medium text-slate-400">Ready for next guest</p>
+                          <p className="text-xs font-medium text-slate-400">
+                            {tableLockEnabled && !isOccupied ? 'Scan triggers Admin approval' : 'Ready for guest'}
+                          </p>
                         )}
 
                         {isOccupied && (
@@ -530,6 +578,22 @@ export default function AdminPanel({
                     </div>
 
                     <div className="pt-3 border-t border-slate-100 flex flex-col gap-2">
+                      {isPendingApproval && (
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <button
+                            onClick={() => approveTableAccess && approveTableAccess(t.tableNum)}
+                            className="rounded-xl bg-emerald-600 py-2 text-[11px] font-extrabold text-white shadow-xs hover:bg-emerald-500"
+                          >
+                            ✅ Approve
+                          </button>
+                          <button
+                            onClick={() => denyTableAccess && denyTableAccess(t.tableNum)}
+                            className="rounded-xl bg-red-600 py-2 text-[11px] font-extrabold text-white shadow-xs hover:bg-red-500"
+                          >
+                            🚫 Deny
+                          </button>
+                        </div>
+                      )}
                       {hasPending && (
                         <button
                           onClick={async () => {
@@ -544,7 +608,7 @@ export default function AdminPanel({
                           1-Click Paid &amp; Bill
                         </button>
                       )}
-                      {isOccupied && (
+                      {(isOccupied || isDenied) ? (
                         <div className="grid grid-cols-2 gap-1.5">
                           <button
                             onClick={async () => {
@@ -552,7 +616,7 @@ export default function AdminPanel({
                             }}
                             className="rounded-xl border border-slate-200 bg-slate-50 py-2 text-[10px] font-bold text-slate-700 hover:bg-slate-100 transition"
                           >
-                            🔄 Clear Table
+                            🔒 Clear &amp; Lock
                           </button>
                           {blockTableSession && (
                             <button
@@ -567,6 +631,15 @@ export default function AdminPanel({
                             </button>
                           )}
                         </div>
+                      ) : (
+                        tableLockEnabled && !isPendingApproval && (
+                          <button
+                            onClick={() => approveTableAccess && approveTableAccess(t.tableNum)}
+                            className="w-full rounded-xl border border-emerald-200 bg-emerald-50 py-2 text-[11px] font-extrabold text-emerald-800 hover:bg-emerald-100 transition"
+                          >
+                            🔓 Unlock Table Manually
+                          </button>
+                        )
                       )}
                       <button
                         onClick={() => navigate(`/r/${slug}/table/${t.tableNum}`)}
@@ -760,9 +833,67 @@ export default function AdminPanel({
           </div>
         )}
 
-        {/* TAB 3: STAFF ALERTS & CUSTOMER FEEDBACK */}
+        {/* TAB 3: STAFF ALERTS, OUTSIDE GPS TRACKING & FEEDBACK */}
         {tab === 'alerts' && (
           <div className="mt-4 space-y-5">
+            {/* Outside Radius Blocked Scans / Order Attempts Tracker */}
+            <div>
+              <div className="flex items-center justify-between">
+                <h2 className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-red-600">
+                  <MapPin className="h-4 w-4 text-red-600" />
+                  Outside GPS Order &amp; Scan Tracker ({outsideAttempts.length})
+                </h2>
+                {outsideAttempts.length > 0 && clearOutsideAttempts && (
+                  <button
+                    type="button"
+                    onClick={() => clearOutsideAttempts()}
+                    className="rounded-full border border-slate-200 bg-white px-3 py-1 text-[10px] font-bold text-slate-600 hover:bg-slate-50"
+                  >
+                    🧹 Clear Logs
+                  </button>
+                )}
+              </div>
+              {outsideAttempts.length === 0 ? (
+                <div className="mt-2 rounded-2xl border border-dashed border-slate-300 bg-white p-5 text-center text-xs text-slate-500">
+                  No outside geofence scan/order attempts recorded.
+                </div>
+              ) : (
+                <div className="mt-2 space-y-2">
+                  {outsideAttempts.map((att) => (
+                    <div
+                      key={att.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-red-200 bg-red-50/70 p-3.5"
+                    >
+                      <div className="space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="rounded-full bg-red-600 px-2 py-0.5 text-[10px] font-black text-white">
+                            Table #{att.tableNumber} • {att.action}
+                          </span>
+                          <span className="text-xs font-extrabold text-red-800">
+                            {att.distanceMeters != null ? `${att.distanceMeters}m away (Circle: ${att.allowedRadius}m)` : 'Outside Boundary'}
+                          </span>
+                        </div>
+                        <p className="text-[11px] font-semibold text-slate-700">
+                          📅 {att.dateIST} • ⏰ {att.timeIST} • 📱 {att.deviceLabel || 'Mobile'}
+                        </p>
+                        <p className="text-[10px] font-mono text-slate-500">
+                          Lat/Lng: {att.latitude}, {att.longitude} {att.ip ? `• IP: ${att.ip}` : ''}
+                        </p>
+                      </div>
+                      <a
+                        href={att.mapsUrl || `https://www.google.com/maps?q=${att.latitude},${att.longitude}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center gap-1 rounded-xl bg-slate-900 px-3 py-2 text-[11px] font-extrabold text-white hover:bg-black"
+                      >
+                        🗺️ Track on Map
+                      </a>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
             <div>
               <h2 className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-slate-500">
                 <BellRing className="h-4 w-4 text-orange-500" />
@@ -919,351 +1050,80 @@ export default function AdminPanel({
                     className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
                   />
                 </div>
-                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 space-y-3">
+                  {/* Map Circle Protection Toggle */}
                   <div className="flex items-center justify-between">
                     <div>
-                      <span className="text-[11px] font-extrabold text-slate-800">
-                        🛡️ Anti-Fake Order Shield (Geo-Fence)
+                      <span className="flex items-center gap-1.5 text-xs font-extrabold text-slate-900">
+                        <Shield className="h-3.5 w-3.5 text-orange-500" />
+                        Map Circle Geo-Fence (GPS Required)
                       </span>
                       <p className="text-[10px] text-slate-500">
-                        Blocks orders from home or outside hotel boundary
+                        Customer must allow GPS; orders outside the map circle are blocked &amp; tracked.
                       </p>
                     </div>
                     <input
                       type="checkbox"
-                      checked={Boolean((hotelForm || hotel).geoFence?.enabled)}
+                      checked={(hotelForm || hotel).geoFence?.enabled !== false}
                       onChange={async (e) => {
                         const nextGeo = { ...((hotelForm || hotel).geoFence || {}), enabled: e.target.checked };
                         setHotelForm({ ...(hotelForm || hotel), geoFence: nextGeo });
                         await updateHotel({ geoFence: nextGeo });
-                        setGeoStatusMsg(e.target.checked ? '✅ Shield Enabled' : 'Shield Disabled');
+                        setGeoStatusMsg(e.target.checked ? '✅ Map GPS Protection Enabled' : 'Map GPS Protection Disabled');
                       }}
                     />
                   </div>
 
-                  {/* Shield Status Banner */}
+                  {/* Active Circle Banner */}
                   {(hotelForm || hotel).geoFence?.lat ? (
-                    <div className="mt-2.5 rounded-lg border border-emerald-200 bg-emerald-50 p-2 text-[11px] font-extrabold text-emerald-800">
-                      🟢 SHIELD ACTIVE: Orders beyond {(hotelForm || hotel).geoFence?.radiusMeters || 200}m are 100% BLOCKED.
-                      <div className="mt-0.5 text-[10px] font-medium text-emerald-700">
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-2.5 text-[11px] font-extrabold text-emerald-800">
+                      🟢 MAP CIRCLE ACTIVE: Orders beyond {(hotelForm || hotel).geoFence?.radiusMeters || 100}m are BLOCKED &amp; Tracked.
+                      <div className="mt-0.5 text-[10px] font-mono font-medium text-emerald-700">
                         Center: {Number((hotelForm || hotel).geoFence.lat).toFixed(5)}, {Number((hotelForm || hotel).geoFence.lng).toFixed(5)}
                       </div>
                     </div>
                   ) : (
-                    <div className="mt-2.5 rounded-lg border border-amber-300 bg-amber-50 p-2 text-[11px] font-bold text-amber-900">
-                      ⚠️ Hotel Center GPS is not set yet! Tap button below so outside fake orders get permanently blocked.
+                    <div className="rounded-xl border border-amber-300 bg-amber-50 p-2.5 text-[11px] font-bold text-amber-900">
+                      ⚠️ Pin your restaurant live location on the Map below to activate the circle fence!
                     </div>
                   )}
 
-                  {/* Today's 4-Digit Counter Dining Code (Zero-GPS Anti-Fake Shield) */}
-                  <div className="mt-3 rounded-xl border border-orange-200 bg-orange-50/70 p-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <span className="text-[11px] font-extrabold text-slate-900">
-                          🔐 Today&apos;s Counter Dining Code (काउंटर कोड):
-                        </span>
-                        <p className="text-[10px] text-slate-600">
-                          Ghar se QR photo se order karne wale bina is 4-digit code ke order nahi kar sakte!
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <span className="rounded-lg bg-slate-900 px-3 py-1.5 font-mono text-sm font-black tracking-widest text-orange-400">
-                          {dailyPin || '----'}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={rotateDailyPin}
-                          className="rounded-lg bg-orange-500 px-2.5 py-1.5 text-[10px] font-extrabold text-white hover:bg-orange-600"
-                          title="Generate New 4-Digit Code"
-                        >
-                          🔄 New
-                        </button>
-                      </div>
-                    </div>
-                  </div>
+                  {/* Single Clean Visual Map Button */}
+                  <button
+                    type="button"
+                    onClick={() => setShowMapModal(true)}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 py-3 text-xs font-black text-white shadow-md hover:bg-black active:scale-98 transition"
+                  >
+                    <Map className="h-4 w-4 text-orange-400" />
+                    🗺️ Open Live Map &amp; Set Circle Boundary
+                  </button>
 
-                  {/* Anti-Fake Security Mode Selector */}
-                  <div className="mt-3 rounded-xl border border-slate-200 bg-white p-2.5">
-                    <div className="flex items-center justify-between">
-                      <label className="text-[11px] font-extrabold text-slate-800">
-                        🔒 Security Mode (सुरक्षा मोड चुनें):
-                      </label>
-                      <span className="rounded-full bg-orange-100 px-2 py-0.5 text-[10px] font-extrabold text-orange-900">
-                        Active: {((hotelForm || hotel).securityMode || 'both').toUpperCase()}
+                  {/* Table Lock (Admin Scan Approval) Toggle */}
+                  <div className="flex items-center justify-between border-t border-slate-200 pt-2.5">
+                    <div>
+                      <span className="flex items-center gap-1.5 text-xs font-extrabold text-slate-900">
+                        <Lock className="h-3.5 w-3.5 text-orange-500" />
+                        Table Lock (Admin Scan Approval)
                       </span>
+                      <p className="text-[10px] text-slate-500">
+                        Every Table QR scan waits for Admin Approve / Deny before opening the menu.
+                      </p>
                     </div>
-
-                    <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {[
-                        {
-                          id: 'both',
-                          title: 'Smart Hybrid (GPS + Code)',
-                          subtitle: '200m GPS auto-passes; outside/indoors asks Counter Code',
-                          badge: 'Best Shield 🟢',
-                          color: 'border-emerald-500 bg-emerald-50 text-emerald-950 font-bold'
-                        },
-                        {
-                          id: 'pin',
-                          title: 'Counter Code Only (No GPS)',
-                          subtitle: 'Zero GPS setup! Guests enter 4-digit Counter Code once',
-                          badge: 'Zero GPS 🔵',
-                          color: 'border-blue-500 bg-blue-50 text-blue-950 font-bold'
-                        },
-                        {
-                          id: 'gps',
-                          title: 'Strict GPS Geofence Only',
-                          subtitle: 'Strictly blocks everyone outside 200m boundary',
-                          badge: 'GPS Only 🟠',
-                          color: 'border-amber-500 bg-amber-50 text-amber-950 font-bold'
-                        },
-                        {
-                          id: 'token',
-                          title: 'Open Session (Quick Demo)',
-                          subtitle: 'Instant table ordering without GPS or Counter Code',
-                          badge: 'Demo Mode ⚪',
-                          color: 'border-slate-500 bg-slate-100 text-slate-900 font-bold'
-                        }
-                      ].map((m) => {
-                        const active = ((hotelForm || hotel).securityMode || 'both') === m.id;
-                        return (
-                          <button
-                            key={m.id}
-                            type="button"
-                            onClick={async () => {
-                              const nextHotel = { ...(hotelForm || hotel), securityMode: m.id };
-                              setHotelForm(nextHotel);
-                              await updateHotel({ securityMode: m.id });
-                              setGeoStatusMsg(`✅ Security Mode set to: ${m.title}!`);
-                            }}
-                            className={`rounded-xl border-2 p-2 text-left transition active:scale-98 ${
-                              active ? `${m.color} ring-2 ring-orange-500/40 shadow-xs` : 'border-slate-200 bg-slate-50/70 hover:bg-slate-100'
-                            }`}
-                          >
-                            <div className="flex items-center justify-between">
-                              <span className="text-[11px] font-extrabold">{m.title}</span>
-                              <span className="rounded-full bg-white/90 px-1.5 py-0.5 text-[8px] font-black shadow-2xs">
-                                {m.badge}
-                              </span>
-                            </div>
-                            <p className="mt-1 text-[9px] text-slate-600 line-clamp-2">{m.subtitle}</p>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* 1-Click Zero-Config Location Lock (No confusion, instant setup) */}
-                  <div className="mt-3 space-y-2">
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        setGeoStatusMsg('📡 Getting current GPS coordinates...');
-                        if (typeof navigator === 'undefined' || !navigator.geolocation) {
-                          setGeoStatusMsg('❌ Geolocation not supported on this browser.');
-                          return;
-                        }
-                        navigator.geolocation.getCurrentPosition(
-                          async (pos) => {
-                            const lat = pos.coords.latitude;
-                            const lng = pos.coords.longitude;
-                            const radius = 250; // Smart 250m safe perimeter
-                            const nextGeo = {
-                              ...((hotelForm || hotel).geoFence || {}),
-                              enabled: true,
-                              lat,
-                              lng,
-                              radiusMeters: radius
-                            };
-                            setHotelForm({ ...(hotelForm || hotel), geoFence: nextGeo });
-                            await updateHotel({ geoFence: nextGeo });
-                            setGeoStatusMsg(`✅ 1-Click Success! Shop location locked. Orders outside 250m are 100% BLOCKED.`);
-                          },
-                          (err) => {
-                            setGeoStatusMsg(`❌ Location Error: ${err.message}. Please allow GPS permission.`);
-                          },
-                          { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 }
-                        );
+                    <input
+                      type="checkbox"
+                      checked={(hotelForm || hotel).tableLockEnabled !== false}
+                      onChange={async (e) => {
+                        const nextVal = e.target.checked;
+                        setHotelForm({ ...(hotelForm || hotel), tableLockEnabled: nextVal });
+                        await updateHotel({ tableLockEnabled: nextVal });
+                        setGeoStatusMsg(nextVal ? '🔐 Table Lock ON (Scan Approval Active)' : '🔓 Table Lock OFF');
                       }}
-                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 py-3 text-xs font-black text-white shadow-md hover:bg-black active:scale-98 transition"
-                    >
-                      <Crosshair className="h-4 w-4 text-emerald-400" />
-                      📍 1-Click Auto-Lock Shop Location (250m Safe Radius)
-                    </button>
-
-                    {/* Secondary Visual Map Button for manual fine-tuning */}
-                    <button
-                      type="button"
-                      onClick={() => setShowMapModal(true)}
-                      className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 transition"
-                    >
-                      <Map className="h-4 w-4 text-orange-500" />
-                      🗺️ Open Visual Map &amp; Circle (Optional Fine-Tuning)
-                    </button>
-                  </div>
-
-                  {liveAdminDist !== null && (
-                    <div className="mt-2 rounded-lg bg-orange-100 px-2.5 py-1.5 text-[11px] font-extrabold text-orange-900">
-                      📍 Live Distance: {liveAdminDist}m{' '}
-                      {liveAdminAcc ? <span className="font-semibold text-orange-700">(GPS ±{liveAdminAcc}m)</span> : null}
-                    </div>
-                  )}
-
-                  {/* Manual Coordinates Option */}
-                  <div className="mt-2.5">
-                    <button
-                      type="button"
-                      onClick={() => setShowManualGps(!showManualGps)}
-                      className="text-[11px] font-bold text-orange-600 hover:underline"
-                    >
-                      {showManualGps ? '▲ Hide Manual GPS Inputs' : '▼ Or Enter Hotel Lat/Lng Manually'}
-                    </button>
-
-                    {showManualGps && (
-                      <div className="mt-2 rounded-xl border border-slate-200 bg-white p-2.5 space-y-2">
-                        <p className="text-[10px] text-slate-500">
-                          Google Maps me hotel par long-press karke latitude & longitude copy karke yahan paste karein:
-                        </p>
-                        <div className="grid grid-cols-2 gap-2">
-                          <div>
-                            <label className="text-[9px] font-bold text-slate-600">Latitude (e.g. 26.9124)</label>
-                            <input
-                              type="text"
-                              placeholder="26.9124"
-                              value={manualLat || (hotelForm || hotel).geoFence?.lat || ''}
-                              onChange={(e) => setManualLat(e.target.value)}
-                              className="w-full rounded-lg border border-slate-200 px-2 py-1 text-xs font-mono font-bold"
-                            />
-                          </div>
-                          <div>
-                            <label className="text-[9px] font-bold text-slate-600">Longitude (e.g. 75.7873)</label>
-                            <input
-                              type="text"
-                              placeholder="75.7873"
-                              value={manualLng || (hotelForm || hotel).geoFence?.lng || ''}
-                              onChange={(e) => setManualLng(e.target.value)}
-                              className="w-full rounded-lg border border-slate-200 px-2 py-1 text-xs font-mono font-bold"
-                            />
-                          </div>
-                        </div>
-                        <div className="flex gap-2 pt-1">
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              const latVal = Number(manualLat || (hotelForm || hotel).geoFence?.lat);
-                              const lngVal = Number(manualLng || (hotelForm || hotel).geoFence?.lng);
-                              if (!latVal || !lngVal || isNaN(latVal) || isNaN(lngVal)) {
-                                setGeoStatusMsg('❌ Please enter valid Latitude and Longitude numbers.');
-                                return;
-                              }
-                              const nextGeo = {
-                                ...((hotelForm || hotel).geoFence || {}),
-                                enabled: true,
-                                lat: latVal,
-                                lng: lngVal,
-                                radiusMeters: (hotelForm || hotel).geoFence?.radiusMeters || 35
-                              };
-                              setHotelForm({ ...(hotelForm || hotel), geoFence: nextGeo });
-                              await updateHotel({ geoFence: nextGeo });
-                              setGeoStatusMsg(`✅ Manual GPS Saved: ${latVal.toFixed(4)}, ${lngVal.toFixed(4)}`);
-                            }}
-                            className="rounded-lg bg-emerald-600 px-3 py-1.5 text-[10px] font-extrabold text-white"
-                          >
-                            Save Manual GPS
-                          </button>
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              try {
-                                setGeoStatusMsg('📡 Getting current device location...');
-                                const fix = await captureAccurateGPS(4000);
-                                setManualLat(String(fix.lat));
-                                setManualLng(String(fix.lng));
-                                setGeoStatusMsg(`✅ Coordinates captured: ±${fix.accuracy}m. Tap "Save Manual GPS"`);
-                              } catch (e) {
-                                setGeoStatusMsg(`❌ ${e.message}`);
-                              }
-                            }}
-                            className="rounded-lg bg-slate-200 px-2.5 py-1.5 text-[10px] font-bold text-slate-700"
-                          >
-                            Paste Current Device GPS
-                          </button>
-                        </div>
-                      </div>
-                    )}
+                    />
                   </div>
 
                   {geoStatusMsg && (
-                    <p className="mt-1.5 text-[11px] font-bold text-slate-700">{geoStatusMsg}</p>
+                    <p className="text-[11px] font-bold text-slate-700">{geoStatusMsg}</p>
                   )}
-
-                  {/* Range Edit & Quick Presets */}
-                  <div className="mt-3 border-t border-slate-200 pt-2.5">
-                    <label className="text-[10px] font-bold text-slate-600">
-                      Range / Boundary Radius (Meters)
-                    </label>
-                    <div className="mt-1 flex flex-wrap gap-1.5">
-                      {[
-                        { label: '20m (Cafe)', val: 20 },
-                        { label: '35m (Standard)', val: 35 },
-                        { label: '60m (Large Resto)', val: 60 },
-                        { label: '100m (Resort)', val: 100 }
-                      ].map((preset) => (
-                        <button
-                          key={preset.val}
-                          type="button"
-                          onClick={async () => {
-                            const nextGeo = {
-                              ...((hotelForm || hotel).geoFence || { enabled: true }),
-                              radiusMeters: preset.val
-                            };
-                            setHotelForm({ ...(hotelForm || hotel), geoFence: nextGeo });
-                            await updateHotel({ geoFence: nextGeo });
-                            setGeoStatusMsg(`✅ Range set to ${preset.val}m!`);
-                          }}
-                          className={`rounded-full px-2.5 py-1 text-[10px] font-bold transition ${
-                            Number((hotelForm || hotel).geoFence?.radiusMeters) === preset.val
-                              ? 'bg-orange-500 text-white'
-                              : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-100'
-                          }`}
-                        >
-                          {preset.label}
-                        </button>
-                      ))}
-                    </div>
-
-                    <div className="mt-2 flex items-center gap-2">
-                      <div className="flex-1">
-                        <input
-                          type="number"
-                          min="5"
-                          max="5000"
-                          value={(hotelForm || hotel).geoFence?.radiusMeters ?? 35}
-                          onChange={(e) =>
-                            setHotelForm({
-                              ...(hotelForm || hotel),
-                              geoFence: {
-                                ...((hotelForm || hotel).geoFence || {}),
-                                radiusMeters: Math.max(5, Number(e.target.value) || 5)
-                              }
-                            })
-                          }
-                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold"
-                        />
-                      </div>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const nextGeo = (hotelForm || hotel).geoFence || { enabled: true, radiusMeters: 35 };
-                          await updateHotel({ geoFence: nextGeo });
-                          setHotelForm(null);
-                          setGeoStatusMsg(`✅ Custom Range Saved: ${nextGeo.radiusMeters || 35}m`);
-                        }}
-                        className="rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-extrabold text-white"
-                      >
-                        Save Range
-                      </button>
-                    </div>
-                  </div>
                 </div>
                 {hotelForm && (
                   <button
@@ -1403,9 +1263,9 @@ export default function AdminPanel({
       <nav className="no-print fixed bottom-0 left-0 right-0 z-40 border-t border-slate-200 bg-white px-2 py-2 shadow-lg">
         <div className="mx-auto flex max-w-md items-center justify-around">
           {[
-            { id: 'tables', label: 'Tables', icon: LayoutGrid },
+            { id: 'tables', label: 'Tables', icon: LayoutGrid, badge: pendingApprovals.length },
             { id: 'orders', label: 'Orders', icon: ClipboardList },
-            { id: 'alerts', label: 'Alerts', icon: BellRing, badge: stats.pendingAlerts },
+            { id: 'alerts', label: 'Alerts', icon: BellRing, badge: stats.pendingAlerts + outsideAttempts.length },
             { id: 'menu', label: 'Menu', icon: Settings },
             { id: 'qrcodes', label: 'QR', icon: QrCode }
           ].map((nav) => {
@@ -1487,7 +1347,7 @@ export default function AdminPanel({
         onClose={() => setShowMapModal(false)}
         initialLat={(hotelForm || hotel).geoFence?.lat}
         initialLng={(hotelForm || hotel).geoFence?.lng}
-        initialRadius={(hotelForm || hotel).geoFence?.radiusMeters || 35}
+        initialRadius={(hotelForm || hotel).geoFence?.radiusMeters || 100}
         hotelName={hotel.name}
         onSave={async (geoData) => {
           const nextGeo = {

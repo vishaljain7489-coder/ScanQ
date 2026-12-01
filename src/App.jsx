@@ -90,7 +90,8 @@ export default function App() {
         connected={scanq.connected}
         navigate={navigate}
         placeOrder={scanq.placeOrder}
-        verifyDiningPin={scanq.verifyDiningPin}
+        requestTableAccess={scanq.requestTableAccess}
+        logOutsideAttempt={scanq.logOutsideAttempt}
         sendServiceRequest={scanq.sendServiceRequest}
         submitFeedback={scanq.submitFeedback}
         lastEvent={lastEvent}
@@ -133,8 +134,11 @@ export default function App() {
         addMenuItem={scanq.addMenuItem}
         updateMenuItem={scanq.updateMenuItem}
         deleteMenuItem={scanq.deleteMenuItem}
+        approveTableAccess={scanq.approveTableAccess}
+        denyTableAccess={scanq.denyTableAccess}
         releaseTable={scanq.releaseTable}
         blockTableSession={scanq.blockTableSession}
+        clearOutsideAttempts={scanq.clearOutsideAttempts}
         lastEvent={lastEvent}
       />
     );

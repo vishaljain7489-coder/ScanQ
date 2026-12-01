@@ -39,8 +39,40 @@ const DATA_DIR = process.env.SCANQ_DATA_DIR || path.join(__dirname, 'data');
 const STORE_FILE = path.join(DATA_DIR, 'saas-store.json');
 const BACKUP_FILE = path.join(DATA_DIR, 'saas-store.backup.json');
 
-function getTodayIST() {
-  return new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10);
+function formatISTDateTime(date = new Date()) {
+  const ist = new Date(date.getTime() + 5.5 * 60 * 60 * 1000);
+  const dateIST = ist.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  const timeIST = ist.toLocaleTimeString('en-IN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: true,
+    timeZone: 'UTC'
+  });
+  return { dateIST, timeIST };
+}
+
+function parseDeviceLabel(ua = '') {
+  const s = String(ua);
+  const os = /Android/i.test(s)
+    ? 'Android'
+    : /iPhone|iPad|iOS/i.test(s)
+    ? 'iPhone'
+    : /Windows/i.test(s)
+    ? 'Windows'
+    : /Mac/i.test(s)
+    ? 'Mac'
+    : 'Device';
+  const browser = /Edg/i.test(s)
+    ? 'Edge'
+    : /Chrome/i.test(s)
+    ? 'Chrome'
+    : /Safari/i.test(s)
+    ? 'Safari'
+    : /Firefox/i.test(s)
+    ? 'Firefox'
+    : 'Browser';
+  return `${os} • ${browser}`;
 }
 
 function createDefaultRestaurant(slug = 'royal-spice', name = 'Royal Spice Kitchen & Lounge', ownerName = 'Vishal Jain') {
@@ -60,10 +92,8 @@ function createDefaultRestaurant(slug = 'royal-spice', name = 'Royal Spice Kitch
       hotelCode: slug === 'royal-spice' ? 'ROYAL101' : `${slug.slice(0, 4).toUpperCase()}${Math.floor(100 + Math.random() * 900)}`,
       adminPin: '1234',
       kitchenPin: '1234',
-      dailyDiningPin: String(Math.floor(1000 + Math.random() * 9000)),
-      dailyPinDate: getTodayIST(),
-      securityMode: 'both', // 'both' | 'pin' | 'gps' | 'token'
-      geoFence: { enabled: true, lat: null, lng: null, radiusMeters: 200 }
+      tableLockEnabled: true,
+      geoFence: { enabled: true, lat: null, lng: null, radiusMeters: 100 }
     },
     subscription: {
       ownerName,
@@ -105,7 +135,10 @@ function createDefaultRestaurant(slug = 'royal-spice', name = 'Royal Spice Kitch
     orders: [],
     serviceRequests: [],
     feedbacks: [],
-    recycleBin: []
+    recycleBin: [],
+    outsideAttempts: [],
+    tableApprovals: {},
+    tableSessions: {}
   };
 }
 
@@ -116,6 +149,19 @@ const DEFAULT_SAAS_STORE = {
   }
 };
 
+function normalizeStore(store) {
+  if (!store?.restaurants) return store;
+  for (const r of Object.values(store.restaurants)) {
+    if (!r.hotel) r.hotel = {};
+    if (r.hotel.tableLockEnabled === undefined) r.hotel.tableLockEnabled = true;
+    if (!r.hotel.geoFence) r.hotel.geoFence = { enabled: true, lat: null, lng: null, radiusMeters: 100 };
+    if (!Array.isArray(r.outsideAttempts)) r.outsideAttempts = [];
+    if (!r.tableApprovals) r.tableApprovals = {};
+    if (!r.tableSessions) r.tableSessions = {};
+  }
+  return store;
+}
+
 function loadStore() {
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -125,11 +171,11 @@ function loadStore() {
     return structuredClone(DEFAULT_SAAS_STORE);
   }
   try {
-    return JSON.parse(fs.readFileSync(STORE_FILE, 'utf-8'));
+    return normalizeStore(JSON.parse(fs.readFileSync(STORE_FILE, 'utf-8')));
   } catch {
     if (fs.existsSync(BACKUP_FILE)) {
       try {
-        return JSON.parse(fs.readFileSync(BACKUP_FILE, 'utf-8'));
+        return normalizeStore(JSON.parse(fs.readFileSync(BACKUP_FILE, 'utf-8')));
       } catch {
         // fallback to default
       }
@@ -157,27 +203,65 @@ function isSubscriptionActive(sub) {
   return true;
 }
 
-function ensureDailyDiningPin(tenant) {
-  if (!tenant?.hotel) return '1234';
-  const today = getTodayIST();
-  if (!tenant.hotel.dailyDiningPin || tenant.hotel.dailyPinDate !== today) {
-    tenant.hotel.dailyDiningPin = String(Math.floor(1000 + Math.random() * 9000));
-    tenant.hotel.dailyPinDate = today;
-    saveStore();
-  }
-  return tenant.hotel.dailyDiningPin;
-}
-
 function getSafeTenantState(tenant) {
   if (!tenant) return tenant;
-  const { dailyDiningPin, ...safeHotel } = tenant.hotel || {};
+  const { dailyDiningPin, dailyPinDate, securityMode, ...cleanHotel } = tenant.hotel || {};
   return {
     ...tenant,
     hotel: {
-      ...safeHotel,
-      hasDailyPin: Boolean(dailyDiningPin)
-    }
+      ...cleanHotel,
+      tableLockEnabled: tenant.hotel?.tableLockEnabled !== false
+    },
+    outsideAttempts: tenant.outsideAttempts || [],
+    tableApprovals: tenant.tableApprovals || {}
   };
+}
+
+function recordOutsideAttempt(tenant, { tableNumber, guestName = 'Guest', latitude, longitude, accuracy = null, distanceMeters = null, allowedRadius = 100, action = 'QR Scan', req }) {
+  if (!tenant || latitude == null || longitude == null) return null;
+  tenant.outsideAttempts = tenant.outsideAttempts || [];
+  const now = new Date();
+  const { dateIST, timeIST } = formatISTDateTime(now);
+  const ip = String(req?.headers?.['x-forwarded-for'] || req?.ip || '').split(',')[0].trim();
+  const deviceLabel = parseDeviceLabel(req?.headers?.['user-agent'] || '');
+
+  // Deduplicate rapid repeated watchPosition ticks from same location/table within 15s
+  const recent = tenant.outsideAttempts[0];
+  if (
+    recent &&
+    recent.tableNumber === Number(tableNumber) &&
+    now.getTime() - new Date(recent.createdAt).getTime() < 15000 &&
+    Math.abs(Number(recent.latitude) - Number(latitude)) < 0.0002 &&
+    Math.abs(Number(recent.longitude) - Number(longitude)) < 0.0002
+  ) {
+    return recent;
+  }
+
+  const entry = {
+    id: `OUT-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+    tableNumber: Number(tableNumber) || 0,
+    guestName: String(guestName || 'Guest').trim(),
+    action,
+    latitude: Number(Number(latitude).toFixed(6)),
+    longitude: Number(Number(longitude).toFixed(6)),
+    accuracy: accuracy != null ? Math.round(Number(accuracy)) : null,
+    distanceMeters: distanceMeters != null ? Math.round(Number(distanceMeters)) : null,
+    allowedRadius: Number(allowedRadius) || 100,
+    dateIST,
+    timeIST,
+    deviceLabel,
+    ip,
+    mapsUrl: `https://www.google.com/maps?q=${Number(latitude).toFixed(6)},${Number(longitude).toFixed(6)}`,
+    createdAt: now.toISOString()
+  };
+
+  tenant.outsideAttempts.unshift(entry);
+  if (tenant.outsideAttempts.length > 100) {
+    tenant.outsideAttempts = tenant.outsideAttempts.slice(0, 100);
+  }
+  saveStore();
+  broadcast(tenant.slug, 'outside_attempt', entry);
+  return entry;
 }
 
 function getTenant(req) {
@@ -187,7 +271,6 @@ function getTenant(req) {
     tenant.subscription.status = 'expired';
     saveStore();
   }
-  ensureDailyDiningPin(tenant);
   return tenant;
 }
 
@@ -212,7 +295,6 @@ function broadcast(slug, eventType, payload = {}) {
 app.get('/api/events', (req, res) => {
   const slug = req.query.slug || saasStore.defaultSlug;
   const tenant = saasStore.restaurants[slug] || saasStore.restaurants[saasStore.defaultSlug];
-  ensureDailyDiningPin(tenant);
 
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache');
@@ -271,18 +353,8 @@ app.get('/api/verify-table', (req, res) => {
 
 function rotateTableSession(tenant, tableNumber, clearLock = false) {
   tenant.tableSessions = tenant.tableSessions || {};
-  tenant.usedSessionCodes = tenant.usedSessionCodes || [];
+  tenant.tableApprovals = tenant.tableApprovals || {};
   const current = tenant.tableSessions[tableNumber];
-  if (current && current.code) {
-    tenant.usedSessionCodes.push({
-      code: current.code,
-      table: tableNumber,
-      retiredAt: new Date().toISOString()
-    });
-    if (tenant.usedSessionCodes.length > 200) {
-      tenant.usedSessionCodes = tenant.usedSessionCodes.slice(-200);
-    }
-  }
   const nextCode = 'SQ-' + Math.floor(1000 + Math.random() * 9000);
   if (clearLock || !current?.token) {
     tenant.tableSessions[tableNumber] = {
@@ -293,8 +365,10 @@ function rotateTableSession(tenant, tableNumber, clearLock = false) {
       issuedAt: Date.now(),
       releasedAt: clearLock ? new Date().toISOString() : undefined
     };
+    if (clearLock) {
+      delete tenant.tableApprovals[tableNumber];
+    }
   } else {
-    // Preserve active guest lock & token across add-on orders; only rotate single-use code
     tenant.tableSessions[tableNumber] = {
       ...current,
       code: nextCode,
@@ -306,175 +380,297 @@ function rotateTableSession(tenant, tableNumber, clearLock = false) {
   return nextCode;
 }
 
-app.get('/api/table-session', (req, res) => {
+// Log an outside-radius QR scan attempt with exact IST Date, Time & GPS coordinates
+app.post('/api/security/log-outside', (req, res) => {
   const tenant = getTenant(req);
-  const table = Number(req.query.table);
-  if (!table) return res.status(400).json({ error: 'Table number required' });
-
-  tenant.tableSessions = tenant.tableSessions || {};
-  let current = tenant.tableSessions[table];
-  if (!current || !current.code) {
-    const code = 'SQ-' + Math.floor(1000 + Math.random() * 9000);
-    current = {
-      code,
-      issuedAt: Date.now(),
-      status: 'active'
-    };
-    tenant.tableSessions[table] = current;
-    saveStore();
+  const { tableNumber, guestName = 'Guest', latitude, longitude, accuracy, distanceMeters: clientDist, action = 'QR Scan' } = req.body || {};
+  if (latitude == null || longitude == null) {
+    return res.status(400).json({ error: 'Coordinates required' });
   }
+  const gf = tenant.hotel.geoFence || {};
+  const allowedRadius = Number(gf.radiusMeters) || 100;
+  const computedDist =
+    gf.lat != null && gf.lng != null
+      ? Math.round(distanceMeters(Number(gf.lat), Number(gf.lng), Number(latitude), Number(longitude)))
+      : clientDist != null
+      ? Math.round(Number(clientDist))
+      : null;
 
-  res.json({
-    ok: true,
-    table,
-    sessionCode: current.code,
-    securityMode: tenant.hotel.securityMode || 'both',
-    pinVerified: Boolean(current?.pinVerifiedDate === getTodayIST())
+  const entry = recordOutsideAttempt(tenant, {
+    tableNumber,
+    guestName,
+    latitude,
+    longitude,
+    accuracy,
+    distanceMeters: computedDist,
+    allowedRadius,
+    action,
+    req
   });
+  res.json({ ok: true, entry });
 });
 
-// Verify 4-digit Daily In-Store Counter Dining Code (Blocks home screenshot orders)
-app.post('/api/table/verify-pin', (req, res) => {
+app.delete('/api/security/outside-attempts', (req, res) => {
   const tenant = getTenant(req);
-  const { tableNumber, diningPin, sessionToken } = req.body;
-  const expected = ensureDailyDiningPin(tenant);
-  if (String(diningPin || '').trim() !== String(expected)) {
-    return res.status(403).json({
-      error: 'Wrong 4-Digit Dining Code! Please ask Staff or check the Counter Board inside the restaurant.'
-    });
-  }
-  const table = Number(tableNumber);
-  tenant.tableSessions = tenant.tableSessions || {};
-  const existing = tenant.tableSessions[table] || {};
-  const token = sessionToken || existing.token || 'SQ-SES-' + crypto.randomBytes(8).toString('hex').toUpperCase();
-  const code = existing.code || 'SQ-' + Math.floor(1000 + Math.random() * 9000);
-  tenant.tableSessions[table] = {
-    ...existing,
-    token,
-    code,
-    guestName: existing.guestName || 'Diner',
-    status: 'occupied',
-    pinVerifiedDate: getTodayIST(),
-    claimedAt: existing.claimedAt || new Date().toISOString()
-  };
+  tenant.outsideAttempts = [];
   saveStore();
-  res.json({ ok: true, sessionToken: token, sessionCode: code, pinVerified: true });
+  broadcast(tenant.slug, 'outside_cleared', {});
+  res.json({ ok: true });
 });
 
-// Full Table Claiming API (with Hybrid GPS + Daily PIN + Anti-Collision)
-app.post('/api/table/claim', (req, res) => {
+// Table Lock & Mandatory GPS Access Gate
+app.post('/api/table/request-access', (req, res) => {
   const tenant = getTenant(req);
-  const { tableNumber, guestName = 'Diner', latitude, longitude, existingToken, diningPin } = req.body;
+  const { tableNumber, guestName = 'Guest', latitude, longitude, accuracy, existingToken } = req.body || {};
   const table = Number(tableNumber);
   if (!table) return res.status(400).json({ error: 'Valid Table number is required' });
 
   tenant.blacklistedTokens = tenant.blacklistedTokens || [];
   if (existingToken && tenant.blacklistedTokens.includes(String(existingToken).trim())) {
     return res.status(403).json({
-      error: 'This session was blocked by restaurant staff. Please ask at the counter.'
+      denied: true,
+      error: 'This device was blocked by restaurant staff.'
     });
   }
 
   tenant.tableSessions = tenant.tableSessions || {};
+  tenant.tableApprovals = tenant.tableApprovals || {};
   const current = tenant.tableSessions[table];
-  const secMode = tenant.hotel.securityMode || 'both';
-  const today = getTodayIST();
-  const pinMatches = diningPin && String(diningPin).trim() === String(ensureDailyDiningPin(tenant));
+  const gf = tenant.hotel.geoFence;
+  let distMeters = null;
 
-  // If client already holds the valid active session token for this table, resume session smoothly
+  // 1. Mandatory GPS Check
+  if (gf?.enabled) {
+    if (latitude == null || longitude == null) {
+      return res.status(403).json({
+        gpsRequired: true,
+        error: 'Location permission is required to open the menu and place an order.'
+      });
+    }
+    if (gf.lat != null && gf.lng != null) {
+      distMeters = Math.round(distanceMeters(Number(gf.lat), Number(gf.lng), Number(latitude), Number(longitude)));
+      const maxRadius = Number(gf.radiusMeters) || 100;
+      if (distMeters > maxRadius) {
+        recordOutsideAttempt(tenant, {
+          tableNumber: table,
+          guestName,
+          latitude,
+          longitude,
+          accuracy,
+          distanceMeters: distMeters,
+          allowedRadius: maxRadius,
+          action: 'QR Scan',
+          req
+        });
+        return res.status(403).json({
+          outsideFence: true,
+          distanceMeters: distMeters,
+          allowedRadius: maxRadius,
+          error: `You are ${distMeters}m away from the restaurant (Allowed circle: ${maxRadius}m). Ordering only works inside the restaurant!`
+        });
+      }
+    }
+  }
+
+  // 2. Resume if device already holds the approved active session token for this table
   if (existingToken && current?.token === String(existingToken).trim() && current?.status === 'occupied') {
-    const needsPinCheck = secMode === 'pin' && current?.pinVerifiedDate !== today;
-    if (!needsPinCheck) {
+    return res.json({
+      status: 'approved',
+      tableNumber: table,
+      guestName: current.guestName || guestName,
+      sessionToken: current.token,
+      sessionCode: current.code,
+      distanceMeters: distMeters
+    });
+  }
+
+  // 3. If Table Lock (Admin Approval) is turned OFF -> grant table immediately after GPS pass
+  if (tenant.hotel.tableLockEnabled === false) {
+    const hasActiveOrders = tenant.orders?.some(
+      (o) => o.tableNumber === table && o.paymentStatus !== 'paid' && o.orderStatus !== 'delivered'
+    );
+    if (current?.status === 'occupied' && hasActiveOrders && current?.token && current.token !== existingToken) {
+      return res.status(409).json({
+        error: `Table #${table} is currently occupied by "${current.guestName || 'Guest'}". Ask counter staff to clear table.`
+      });
+    }
+    const sessionToken = existingToken || 'SQ-SES-' + crypto.randomBytes(8).toString('hex').toUpperCase();
+    const sessionCode = 'SQ-' + Math.floor(1000 + Math.random() * 9000);
+    tenant.tableSessions[table] = {
+      token: sessionToken,
+      code: sessionCode,
+      guestName: String(guestName).trim() || 'Guest',
+      status: 'occupied',
+      latitude: latitude ?? null,
+      longitude: longitude ?? null,
+      distanceMeters: distMeters,
+      gpsVerified: true,
+      claimedAt: new Date().toISOString()
+    };
+    saveStore();
+    broadcast(tenant.slug, 'table_claimed', { tableNumber: table, guestName: tenant.tableSessions[table].guestName });
+    return res.json({
+      status: 'approved',
+      tableNumber: table,
+      guestName: tenant.tableSessions[table].guestName,
+      sessionToken,
+      sessionCode,
+      distanceMeters: distMeters
+    });
+  }
+
+  // 4. Table Lock is ON -> Check existing approval record or raise Admin Approval Request
+  const existingApproval = tenant.tableApprovals[table];
+  if (existingToken && existingApproval && existingApproval.token === String(existingToken).trim()) {
+    if (existingApproval.status === 'denied') {
       return res.json({
-        success: true,
-        resumed: true,
+        status: 'denied',
         tableNumber: table,
-        guestName: current.guestName || guestName,
+        sessionToken: existingApproval.token,
+        requestId: existingApproval.requestId
+      });
+    }
+    if (existingApproval.status === 'approved' && current?.token === existingApproval.token) {
+      return res.json({
+        status: 'approved',
+        tableNumber: table,
+        guestName: current.guestName || existingApproval.guestName,
         sessionToken: current.token,
         sessionCode: current.code,
-        pinVerified: current?.pinVerifiedDate === today
+        distanceMeters: distMeters
+      });
+    }
+    if (existingApproval.status === 'pending') {
+      return res.json({
+        status: 'pending',
+        tableNumber: table,
+        sessionToken: existingApproval.token,
+        requestId: existingApproval.requestId,
+        distanceMeters: distMeters
       });
     }
   }
 
-  // Check if GPS passes
-  let gpsPassed = false;
-  const gf = tenant.hotel.geoFence;
-  if (gf?.enabled && gf.lat != null && gf.lng != null && latitude != null && longitude != null) {
-    const dist = Math.round(distanceMeters(Number(gf.lat), Number(gf.lng), Number(latitude), Number(longitude)));
-    const maxRadius = Number(gf.radiusMeters) || 200;
-    if (dist <= maxRadius) {
-      gpsPassed = true;
-    } else if (secMode === 'gps') {
-      return res.status(403).json({
-        error: `Geofence failed: Aap restaurant se ${dist}m door hain. Dine-in menu sirf restaurant ke andar (<= ${maxRadius}m) khulega.`,
-        distanceMeters: dist
-      });
-    } else if (secMode === 'both' && !pinMatches) {
-      return res.status(403).json({
-        requiresPin: true,
-        error: `You appear ${dist}m away from the restaurant. Enter Today's 4-Digit Counter Code to verify you are dining inside.`,
-        distanceMeters: dist
-      });
-    }
-  } else if (secMode === 'gps' && gf?.enabled && gf.lat != null) {
-    return res.status(403).json({
-      error: 'Location permission required: ScanQ needs GPS to verify you are sitting inside the restaurant.'
+  const reqToken = existingToken || 'SQ-SES-' + crypto.randomBytes(8).toString('hex').toUpperCase();
+  const { dateIST, timeIST } = formatISTDateTime();
+  const approval = {
+    requestId: `REQ-${Date.now()}`,
+    tableNumber: table,
+    token: reqToken,
+    guestName: String(guestName || 'Guest').trim() || 'Guest',
+    status: 'pending',
+    latitude: latitude ?? null,
+    longitude: longitude ?? null,
+    distanceMeters: distMeters,
+    accuracy: accuracy != null ? Math.round(Number(accuracy)) : null,
+    deviceLabel: parseDeviceLabel(req.headers['user-agent'] || ''),
+    dateIST,
+    timeIST,
+    requestedAt: new Date().toISOString()
+  };
+  tenant.tableApprovals[table] = approval;
+  saveStore();
+  broadcast(tenant.slug, 'table_access_requested', approval);
+
+  res.json({
+    status: 'pending',
+    tableNumber: table,
+    sessionToken: reqToken,
+    requestId: approval.requestId,
+    distanceMeters: distMeters
+  });
+});
+
+app.get('/api/table/access-status', (req, res) => {
+  const tenant = getTenant(req);
+  const table = Number(req.query.table);
+  const token = String(req.query.token || '').trim();
+  if (!table) return res.status(400).json({ error: 'Table required' });
+
+  const session = tenant.tableSessions?.[table];
+  const approval = tenant.tableApprovals?.[table];
+
+  if (token && tenant.blacklistedTokens?.includes(token)) {
+    return res.json({ status: 'denied', tableNumber: table });
+  }
+  if (session?.status === 'occupied' && (!token || session.token === token)) {
+    return res.json({
+      status: 'approved',
+      tableNumber: table,
+      sessionToken: session.token,
+      sessionCode: session.code,
+      guestName: session.guestName
     });
   }
-
-  // Mode 'pin': Always require Today's 4-Digit Dining Code once per session
-  if (secMode === 'pin' && !pinMatches && current?.pinVerifiedDate !== today) {
-    return res.status(403).json({
-      requiresPin: true,
-      error: "Please enter Today's 4-Digit Restaurant Dining Code (available at the counter)."
+  if (approval && (!token || approval.token === token)) {
+    return res.json({
+      status: approval.status,
+      tableNumber: table,
+      requestId: approval.requestId,
+      guestName: approval.guestName
     });
   }
+  return res.json({ status: 'none', tableNumber: table });
+});
 
-  // Anti-Collision Table Lock Check:
-  // If table is already occupied by another guest with pending active orders, return 409 Conflict
-  const hasActiveOrders = tenant.orders?.some(
-    (o) => o.tableNumber === table && o.paymentStatus !== 'paid' && o.orderStatus !== 'delivered'
-  );
-  if (current?.status === 'occupied' && hasActiveOrders && current?.token) {
-    return res.status(409).json({
-      error: `Table #${table} pehle se "${current.guestName || 'Guest'}" ke naam par locked hai.`
-    });
-  }
+// Admin: Approve Table QR Scan (Opens Menu for Guest) or Manually Unlock Table
+app.post('/api/table/:tableNumber/approve', (req, res) => {
+  const tenant = getTenant(req);
+  const table = Number(req.params.tableNumber);
+  tenant.tableSessions = tenant.tableSessions || {};
+  tenant.tableApprovals = tenant.tableApprovals || {};
 
-  // Start Table Session & Lock Table
-  const sessionToken = 'SQ-SES-' + crypto.randomBytes(8).toString('hex').toUpperCase();
+  const approval = tenant.tableApprovals[table];
+  const sessionToken = approval?.token || 'SQ-SES-' + crypto.randomBytes(8).toString('hex').toUpperCase();
   const sessionCode = 'SQ-' + Math.floor(1000 + Math.random() * 9000);
+  const guestName = approval?.guestName || req.body?.guestName || 'Guest';
+
+  if (approval) {
+    approval.status = 'approved';
+    approval.decidedAt = new Date().toISOString();
+  }
   tenant.tableSessions[table] = {
     token: sessionToken,
     code: sessionCode,
-    guestName: String(guestName).trim() || 'Guest',
+    guestName,
     status: 'occupied',
-    latitude: latitude || null,
-    longitude: longitude || null,
-    gpsVerified: gpsPassed,
-    pinVerifiedDate: pinMatches ? today : null,
+    latitude: approval?.latitude ?? null,
+    longitude: approval?.longitude ?? null,
+    distanceMeters: approval?.distanceMeters ?? null,
+    gpsVerified: true,
     claimedAt: new Date().toISOString()
   };
 
   saveStore();
-  broadcast(tenant.slug, 'table_claimed', {
+  broadcast(tenant.slug, 'table_access_decided', {
     tableNumber: table,
-    guestName: tenant.tableSessions[table].guestName,
-    claimedAt: tenant.tableSessions[table].claimedAt
-  });
-
-  res.json({
-    success: true,
-    tableNumber: table,
-    guestName: tenant.tableSessions[table].guestName,
+    status: 'approved',
     sessionToken,
-    sessionCode,
-    pinVerified: pinMatches
+    guestName
   });
+  res.json({ ok: true, status: 'approved', tableNumber: table, sessionToken });
 });
 
-// Admin / Counter: Release or Clear Table Session
+// Admin: Deny Table QR Scan (Blocks Website Opening for Guest)
+app.post('/api/table/:tableNumber/deny', (req, res) => {
+  const tenant = getTenant(req);
+  const table = Number(req.params.tableNumber);
+  tenant.tableApprovals = tenant.tableApprovals || {};
+  const approval = tenant.tableApprovals[table];
+  if (approval) {
+    approval.status = 'denied';
+    approval.decidedAt = new Date().toISOString();
+  }
+  saveStore();
+  broadcast(tenant.slug, 'table_access_decided', {
+    tableNumber: table,
+    status: 'denied',
+    token: approval?.token || null
+  });
+  res.json({ ok: true, status: 'denied', tableNumber: table });
+});
+
+// Admin / Counter: Release or Clear & Re-Lock Table Session
 app.post('/api/table/:tableNumber/release', (req, res) => {
   const tenant = getTenant(req);
   const table = Number(req.params.tableNumber);
@@ -720,46 +916,14 @@ app.post('/api/auth/verify', (req, res) => {
   const { role, pin } = req.body;
   const expected = role === 'kitchen' ? tenant.hotel.kitchenPin || '1234' : tenant.hotel.adminPin || '1234';
   if (String(pin) === String(expected)) {
-    return res.json({
-      ok: true,
-      dailyDiningPin: ensureDailyDiningPin(tenant),
-      dailyPinDate: tenant.hotel.dailyPinDate
-    });
+    return res.json({ ok: true });
   }
   return res.status(401).json({ error: 'Invalid PIN' });
 });
 
-// Staff/Admin: Fetch or Rotate Today's 4-Digit Dining Code
-app.get('/api/hotel/daily-pin', (req, res) => {
-  const tenant = getTenant(req);
-  res.json({
-    dailyDiningPin: ensureDailyDiningPin(tenant),
-    dailyPinDate: tenant.hotel.dailyPinDate
-  });
-});
-
-app.post('/api/hotel/rotate-pin', (req, res) => {
-  const tenant = getTenant(req);
-  tenant.hotel.dailyDiningPin = String(Math.floor(1000 + Math.random() * 9000));
-  tenant.hotel.dailyPinDate = getTodayIST();
-  // Clear prior day PIN verifications on active table sessions so old sessions must re-verify
-  if (tenant.tableSessions) {
-    for (const t of Object.keys(tenant.tableSessions)) {
-      if (tenant.tableSessions[t]) tenant.tableSessions[t].pinVerifiedDate = null;
-    }
-  }
-  saveStore();
-  broadcast(tenant.slug, 'hotel_updated', getSafeTenantState(tenant).hotel);
-  res.json({
-    ok: true,
-    dailyDiningPin: tenant.hotel.dailyDiningPin,
-    dailyPinDate: tenant.hotel.dailyPinDate
-  });
-});
-
 app.put('/api/hotel', (req, res) => {
   const tenant = getTenant(req);
-  const { name, tagline, totalTables, gstPercent, upiId, adminPin, kitchenPin, ownerPassword, geoFence, securityMode } = req.body;
+  const { name, tagline, totalTables, gstPercent, upiId, adminPin, kitchenPin, ownerPassword, geoFence, tableLockEnabled } = req.body;
   tenant.hotel = {
     ...tenant.hotel,
     ...(name !== undefined ? { name } : {}),
@@ -770,14 +934,14 @@ app.put('/api/hotel', (req, res) => {
     ...(adminPin !== undefined && adminPin.trim() ? { adminPin: adminPin.trim() } : {}),
     ...(kitchenPin !== undefined && kitchenPin.trim() ? { kitchenPin: kitchenPin.trim() } : {}),
     ...(geoFence !== undefined ? { geoFence } : {}),
-    ...(securityMode !== undefined ? { securityMode } : {})
+    ...(tableLockEnabled !== undefined ? { tableLockEnabled: Boolean(tableLockEnabled) } : {})
   };
   if (ownerPassword !== undefined && ownerPassword.trim()) {
     tenant.subscription.ownerPassword = ownerPassword.trim();
   }
   saveStore();
-  broadcast(tenant.slug, 'hotel_updated', tenant.hotel);
-  res.json(tenant.hotel);
+  broadcast(tenant.slug, 'hotel_updated', getSafeTenantState(tenant).hotel);
+  res.json(getSafeTenantState(tenant).hotel);
 });
 
 app.post('/api/categories', (req, res) => {
@@ -862,9 +1026,8 @@ app.post('/api/orders', (req, res) => {
     utrNumber = '',
     customerLat,
     customerLng,
-    sessionCode,
+    customerAccuracy,
     sessionToken,
-    diningPin,
     spiceLevel = 'medium',
     prepType = 'regular',
     cookingNotes = ''
@@ -878,93 +1041,89 @@ app.post('/api/orders', (req, res) => {
 
   tenant.blacklistedTokens = tenant.blacklistedTokens || [];
   if (sessionToken && tenant.blacklistedTokens.includes(String(sessionToken).trim())) {
-    return res.status(403).json({ error: 'This session was blocked by restaurant staff.' });
+    return res.status(403).json({ error: 'This device was blocked by restaurant staff.' });
   }
 
-  const secMode = tenant.hotel.securityMode || 'both';
-  const today = getTodayIST();
-  const pinMatches = diningPin && String(diningPin).trim() === String(ensureDailyDiningPin(tenant));
+  // 1. Mandatory GPS Geofence Check
+  const gf = tenant.hotel.geoFence;
+  if (gf?.enabled) {
+    if (customerLat == null || customerLng == null) {
+      return res.status(403).json({
+        gpsRequired: true,
+        error: 'Location permission required: please allow GPS location to place your order.'
+      });
+    }
+    if (gf.lat != null && gf.lng != null) {
+      const distMeters = Math.round(distanceMeters(Number(gf.lat), Number(gf.lng), Number(customerLat), Number(customerLng)));
+      const allowedRadius = Number(gf.radiusMeters) || 100;
+      if (distMeters > allowedRadius) {
+        recordOutsideAttempt(tenant, {
+          tableNumber,
+          guestName: tenant.tableSessions?.[Number(tableNumber)]?.guestName || 'Guest',
+          latitude: customerLat,
+          longitude: customerLng,
+          accuracy: customerAccuracy,
+          distanceMeters: distMeters,
+          allowedRadius,
+          action: 'Order Attempt',
+          req
+        });
+        return res.status(403).json({
+          outsideFence: true,
+          distanceMeters: distMeters,
+          allowedRadius,
+          error: `You are ${distMeters}m away from the restaurant (Allowed circle: ${allowedRadius}m). Dine-in orders are only accepted inside the restaurant!`
+        });
+      }
+    }
+  }
 
   tenant.tableSessions = tenant.tableSessions || {};
   let activeSession = tenant.tableSessions[Number(tableNumber)];
 
-  // Auto-initialize table session if not yet initialized
-  if (!activeSession) {
-    const nextCode = 'SQ-' + Math.floor(1000 + Math.random() * 9000);
-    const nextToken = 'SQ-SES-' + crypto.randomBytes(8).toString('hex').toUpperCase();
-    activeSession = {
-      token: nextToken,
-      code: nextCode,
-      guestName: 'Guest',
-      status: 'occupied',
-      claimedAt: new Date().toISOString()
-    };
-    tenant.tableSessions[Number(tableNumber)] = activeSession;
-  }
-
-  if (pinMatches) {
-    activeSession.pinVerifiedDate = today;
-  }
-
-  // Only block if table is actively held by a DIFFERENT guest token with unpaid active orders
-  const tableHasActiveOrders = tenant.orders?.some(
-    (o) => o.tableNumber === Number(tableNumber) && o.paymentStatus !== 'paid' && o.orderStatus !== 'delivered'
-  );
-  const hasConflict =
-    tableHasActiveOrders &&
-    activeSession?.status === 'occupied' &&
-    activeSession?.token &&
-    sessionToken &&
-    String(activeSession.token).trim() !== String(sessionToken).trim() &&
-    !pinMatches;
-
-  if (hasConflict) {
-    return res.status(409).json({
-      error: `Table #${tableNumber} is currently occupied by "${activeSession.guestName || 'Guest'}". Please verify at the counter.`
-    });
-  }
-
-  // Anti-Fake Verification: GPS Geofence & Daily 4-Digit Dining Code
-  const gf = tenant.hotel.geoFence;
-  let gpsPassed = false;
-  let distMeters = null;
-  if (gf?.enabled && gf.lat != null && gf.lng != null && customerLat != null && customerLng != null) {
-    distMeters = Math.round(distanceMeters(Number(gf.lat), Number(gf.lng), Number(customerLat), Number(customerLng)));
-    const allowed = Number(gf.radiusMeters) || 200;
-    if (distMeters <= allowed) {
-      gpsPassed = true;
-    }
-  }
-
-  if (secMode === 'gps' && gf?.enabled && gf.lat != null) {
-    if (customerLat == null || customerLng == null) {
-      return res.status(403).json({ error: 'Location permission required: please enable GPS inside the restaurant.' });
-    }
-    if (!gpsPassed) {
+  // 2. Table Lock (Admin Scan Approval) Check
+  if (tenant.hotel.tableLockEnabled !== false) {
+    if (!activeSession || activeSession.status !== 'occupied') {
       return res.status(403).json({
-        error: `You are ${distMeters}m away from the restaurant. Dine-in orders only work inside the restaurant!`
+        tableLocked: true,
+        error: `Table #${tableNumber} is locked. Ask restaurant admin to approve your QR scan.`
       });
     }
-  } else if (secMode === 'pin') {
-    if (activeSession.pinVerifiedDate !== today) {
-      return res.status(403).json({
-        requiresPin: true,
-        error: "Enter Today's 4-Digit Counter Dining Code to place your order."
+    if (activeSession.token && sessionToken && String(activeSession.token).trim() !== String(sessionToken).trim()) {
+      return res.status(409).json({
+        error: `Table #${tableNumber} is currently locked to "${activeSession.guestName || 'Guest'}". Please verify with staff.`
       });
     }
-  } else if (secMode === 'both' && gf?.enabled && gf.lat != null) {
-    // Hybrid Anti-Fake: Inside GPS passes automatically; outside/no-GPS requires Today's 4-Digit Counter Code
-    if (!gpsPassed && activeSession.pinVerifiedDate !== today) {
-      return res.status(403).json({
-        requiresPin: true,
-        error: distMeters != null
-          ? `You are ${distMeters}m from the restaurant. Enter Today's 4-Digit Counter Code to confirm you are inside.`
-          : "GPS unavailable indoors. Enter Today's 4-Digit Counter Code (available at counter) to order."
-      });
+  } else {
+    if (!activeSession || activeSession.status !== 'occupied') {
+      const nextCode = 'SQ-' + Math.floor(1000 + Math.random() * 9000);
+      const nextToken = sessionToken || 'SQ-SES-' + crypto.randomBytes(8).toString('hex').toUpperCase();
+      activeSession = {
+        token: nextToken,
+        code: nextCode,
+        guestName: 'Guest',
+        status: 'occupied',
+        claimedAt: new Date().toISOString()
+      };
+      tenant.tableSessions[Number(tableNumber)] = activeSession;
+    } else {
+      const tableHasActiveOrders = tenant.orders?.some(
+        (o) => o.tableNumber === Number(tableNumber) && o.paymentStatus !== 'paid' && o.orderStatus !== 'delivered'
+      );
+      if (
+        tableHasActiveOrders &&
+        activeSession.token &&
+        sessionToken &&
+        String(activeSession.token).trim() !== String(sessionToken).trim()
+      ) {
+        return res.status(409).json({
+          error: `Table #${tableNumber} is currently occupied by "${activeSession.guestName || 'Guest'}". Please verify at the counter.`
+        });
+      }
     }
   }
 
-  // Anti-Spam / Multi-Tap Protection: Block >3 rapid submissions within 30s on same table
+  // 3. Silent Anti-Spam / Multi-Tap Protection: Block >3 rapid submissions within 30s on same table
   const nowMs = Date.now();
   const recentSubmits = (activeSession.recentSubmits || []).filter((ts) => nowMs - ts < 30000);
   if (recentSubmits.length >= 3) {

@@ -26,19 +26,8 @@ export default function KitchenPanel({
     return true;
   });
   const [audioNeedsTap, setAudioNeedsTap] = useState(() => isAudioSuspended());
-  const [dailyPin, setDailyPin] = useState('');
 
   const lastHandledEventRef = React.useRef(null);
-
-  React.useEffect(() => {
-    if (!unlocked) return;
-    fetch(`/api/hotel/daily-pin?slug=${encodeURIComponent(slug)}`)
-      .then((r) => r.json())
-      .then((d) => {
-        if (d?.dailyDiningPin) setDailyPin(d.dailyDiningPin);
-      })
-      .catch(() => {});
-  }, [unlocked, slug, state?.hotel?.dailyPinDate]);
 
   const handleActivateSoundBox = async () => {
     await unlockAudioExplicit();
@@ -185,11 +174,6 @@ export default function KitchenPanel({
                 <span className={connected ? 'text-emerald-400' : 'text-red-400'}>
                   {connected ? '● Live Synced' : '○ Reconnecting...'}
                 </span>
-                {dailyPin && (
-                  <span className="ml-2 inline-block rounded-md bg-orange-500/20 px-2 py-0.5 text-[10px] font-black text-orange-300 border border-orange-500/30">
-                    🔐 Counter Code: {dailyPin}
-                  </span>
-                )}
               </p>
             </div>
           </div>

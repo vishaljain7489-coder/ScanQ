@@ -251,6 +251,10 @@ export function speakHindiAlert(type, payload = {}) {
 
     if (type === 'customer_order_placed') {
       text = `आपका ऑर्डर प्राप्त हो गया है, धन्यवाद!`;
+    } else if (type === 'table_access_requested') {
+      text = `टेबल नंबर ${table} पर क्यूआर स्कैन अप्रूवल आया है`;
+    } else if (type === 'outside_attempt') {
+      text = `सावधान! टेबल नंबर ${table} पर रेस्टोरेंट के बाहर से ऑर्डर की कोशिश हुई है`;
     } else if (type === 'service_request') {
       const reqType = payload?.type;
       if (reqType === 'water') text = `टेबल नंबर ${table} पर पानी की बोतल चाहिए`;
@@ -301,6 +305,10 @@ export function speakHindiAlert(type, payload = {}) {
         utter.lang = 'en-US';
         if (type === 'customer_order_placed') {
           utter.text = `Your order has been placed successfully, thank you!`;
+        } else if (type === 'table_access_requested') {
+          utter.text = `New QR scan approval request on Table ${table}!`;
+        } else if (type === 'outside_attempt') {
+          utter.text = `Alert! Outside geofence attempt detected on Table ${table}!`;
         } else if (payload?.isAddOn) {
           utter.text = `Table ${table} added new items!`;
         } else if (payload?.paymentMethod === 'online') {
@@ -331,6 +339,8 @@ export function useScanQ(onEventCallback, slug = 'royal-spice') {
   const lastHeartbeatRef = useRef(Date.now());
   const seenOrdersRef = useRef(null); // Map<orderId, roundCount>
   const seenRequestsRef = useRef(null); // Set<requestId>
+  const seenApprovalsRef = useRef(null); // Set<requestId>
+  const seenOutsideRef = useRef(null); // Set<entryId>
 
   useEffect(() => {
     let es = null;
@@ -343,11 +353,15 @@ export function useScanQ(onEventCallback, slug = 'royal-spice') {
       if (!freshState) return;
       const orders = freshState.orders || [];
       const reqs = freshState.serviceRequests || [];
+      const approvals = Object.values(freshState.tableApprovals || {});
+      const outside = freshState.outsideAttempts || [];
 
       if (seenOrdersRef.current === null) {
-        // First baseline load: record existing orders without blasting sound
+        // First baseline load: record existing orders/alerts without blasting sound
         seenOrdersRef.current = new Map(orders.map((o) => [o.id, o.roundCount || 1]));
         seenRequestsRef.current = new Set(reqs.map((r) => r.id));
+        seenApprovalsRef.current = new Set(approvals.map((a) => a.requestId));
+        seenOutsideRef.current = new Set(outside.map((x) => x.id));
         return;
       }
 
@@ -378,6 +392,24 @@ export function useScanQ(onEventCallback, slug = 'royal-spice') {
           }
         }
       }
+
+      for (const a of approvals) {
+        if (a.status === 'pending' && a.requestId && !seenApprovalsRef.current.has(a.requestId)) {
+          seenApprovalsRef.current.add(a.requestId);
+          if (callbackRef.current) {
+            callbackRef.current({ type: 'table_access_requested', payload: a, _uid: a.requestId });
+          }
+        }
+      }
+
+      for (const x of outside.slice(0, 10)) {
+        if (x.id && !seenOutsideRef.current.has(x.id)) {
+          seenOutsideRef.current.add(x.id);
+          if (callbackRef.current) {
+            callbackRef.current({ type: 'outside_attempt', payload: x, _uid: x.id });
+          }
+        }
+      }
     };
 
     const syncState = (freshState, force = false) => {
@@ -389,7 +421,16 @@ export function useScanQ(onEventCallback, slug = 'royal-spice') {
         .map((o) => `${o.id}:${o.orderStatus}:${o.paymentStatus}:${o.roundCount || 1}:${o.total}`)
         .join('|');
       const reqSig = (freshState.serviceRequests || []).filter((r) => r.status === 'pending').length;
-      const hash = `${freshState.orders?.length || 0}#${orderSig}#${reqSig}#${freshState.hotel?.securityMode || ''}`;
+      const appSig = Object.values(freshState.tableApprovals || {})
+        .map((a) => `${a.tableNumber}:${a.status}:${a.requestId}`)
+        .join('|');
+      const sesSig = Object.entries(freshState.tableSessions || {})
+        .map(([k, v]) => `${k}:${v?.status}:${v?.token || ''}`)
+        .join('|');
+      const gf = freshState.hotel?.geoFence || {};
+      const geoSig = `${gf.enabled}:${gf.lat}:${gf.lng}:${gf.radiusMeters}:${freshState.hotel?.tableLockEnabled}`;
+      const outSig = `${freshState.outsideAttempts?.length || 0}:${freshState.outsideAttempts?.[0]?.id || ''}`;
+      const hash = `${freshState.orders?.length || 0}#${orderSig}#${reqSig}#${appSig}#${sesSig}#${geoSig}#${outSig}`;
 
       if (hash !== lastHashRef.current || force) {
         lastHashRef.current = hash;
@@ -439,6 +480,8 @@ export function useScanQ(onEventCallback, slug = 'royal-spice') {
               parsed.type !== 'init' &&
               parsed.type !== 'order_created' &&
               parsed.type !== 'service_request' &&
+              parsed.type !== 'table_access_requested' &&
+              parsed.type !== 'outside_attempt' &&
               !(parsed.type === 'order_updated' && parsed.payload?.isAddOn) &&
               callbackRef.current
             ) {
@@ -531,10 +574,13 @@ export function useScanQ(onEventCallback, slug = 'royal-spice') {
     },
     confirmPayment: (id) => api(`/api/orders/${id}/confirm-payment`, 'POST'),
     confirmTablePayments: (tableNumber) => api(`/api/orders/table/${tableNumber}/confirm-all`, 'POST'),
-    claimTable: (payload) => api('/api/table/claim', 'POST', payload),
+    requestTableAccess: (payload) => api('/api/table/request-access', 'POST', payload),
+    approveTableAccess: (tableNumber) => api(`/api/table/${tableNumber}/approve`, 'POST'),
+    denyTableAccess: (tableNumber) => api(`/api/table/${tableNumber}/deny`, 'POST'),
     releaseTable: (tableNumber) => api(`/api/table/${tableNumber}/release`, 'POST'),
     blockTableSession: (tableNumber) => api(`/api/table/${tableNumber}/block-session`, 'POST'),
-    verifyDiningPin: (payload) => api('/api/table/verify-pin', 'POST', payload),
+    logOutsideAttempt: (payload) => api('/api/security/log-outside', 'POST', payload),
+    clearOutsideAttempts: () => api('/api/security/outside-attempts', 'DELETE'),
     sendServiceRequest: (payload) => api('/api/service-requests', 'POST', payload),
     resolveServiceRequest: (id) => api(`/api/service-requests/${id}/resolve`, 'PATCH'),
     submitFeedback: (payload) => api('/api/feedback', 'POST', payload),

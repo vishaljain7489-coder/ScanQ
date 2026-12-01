@@ -9,7 +9,7 @@ export default function GeoFenceMapModal({
   onClose,
   initialLat,
   initialLng,
-  initialRadius = 35,
+  initialRadius = 100,
   hotelName = 'Hotel',
   onSave
 }) {
@@ -20,7 +20,7 @@ export default function GeoFenceMapModal({
 
   const [lat, setLat] = useState(() => initialLat || 26.9124);
   const [lng, setLng] = useState(() => initialLng || 75.7873);
-  const [radius, setRadius] = useState(() => initialRadius || 35);
+  const [radius, setRadius] = useState(() => initialRadius || 100);
   const [locating, setLocating] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
 
@@ -53,6 +53,9 @@ export default function GeoFenceMapModal({
 
   useEffect(() => {
     if (!isOpen) return;
+    if (initialLat != null) setLat(Number(initialLat));
+    if (initialLng != null) setLng(Number(initialLng));
+    if (initialRadius != null) setRadius(Number(initialRadius));
 
     // Small delay to ensure modal DOM is mounted and has dimensions
     const timer = setTimeout(() => {
@@ -230,10 +233,10 @@ export default function GeoFenceMapModal({
               type="button"
               onClick={() => handleLocateMe(true)}
               disabled={locating}
-              className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-extrabold text-slate-800 shadow-lg hover:bg-slate-50 active:scale-95 transition"
+              className="flex items-center gap-1.5 rounded-xl border border-orange-500/40 bg-orange-500 px-3.5 py-2 text-xs font-extrabold text-white shadow-lg hover:bg-orange-600 active:scale-95 transition"
             >
-              <Navigation className={`h-3.5 w-3.5 text-orange-500 ${locating ? 'animate-spin' : ''}`} />
-              {locating ? 'Locating...' : 'My Current GPS'}
+              <Navigation className={`h-3.5 w-3.5 ${locating ? 'animate-spin' : ''}`} />
+              {locating ? 'Detecting Live GPS...' : '📍 Use My Live Location'}
             </button>
           </div>
 
@@ -272,8 +275,8 @@ export default function GeoFenceMapModal({
             </div>
             <input
               type="range"
-              min="10"
-              max="300"
+              min="15"
+              max="500"
               step="5"
               value={radius}
               onChange={(e) => handleRadiusChange(e.target.value)}
@@ -281,11 +284,11 @@ export default function GeoFenceMapModal({
             />
             <div className="flex flex-wrap gap-1.5 pt-1">
               {[
-                { label: '20m (Small Cafe)', val: 20 },
-                { label: '35m (Standard Hotel)', val: 35 },
-                { label: '60m (Large Resto)', val: 60 },
-                { label: '100m (Lawn/Garden)', val: 100 },
-                { label: '200m (Resort)', val: 200 }
+                { label: '30m (Small Cafe)', val: 30 },
+                { label: '50m (Standard Hotel)', val: 50 },
+                { label: '100m (Medium Resto)', val: 100 },
+                { label: '200m (Large Garden)', val: 200 },
+                { label: '500m (Resort)', val: 500 }
               ].map((p) => (
                 <button
                   key={p.val}
