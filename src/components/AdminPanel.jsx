@@ -1683,6 +1683,16 @@ export default function AdminPanel({
                   {(hotelForm || hotel).geoFence?.lat ? (
                     <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-2.5 text-[11px] font-extrabold text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300">
                       🟢 MAP CIRCLE ACTIVE: Orders beyond {(hotelForm || hotel).geoFence?.radiusMeters || 100}m are BLOCKED &amp; Tracked.
+                      {((hotelForm || hotel).geoFence?.area || (hotelForm || hotel).geoFence?.city || (hotelForm || hotel).geoFence?.pincode) && (
+                        <div className="mt-1 text-[11px] font-bold text-emerald-900 dark:text-emerald-200">
+                          🇮🇳 {[
+                            (hotelForm || hotel).geoFence?.area,
+                            (hotelForm || hotel).geoFence?.city,
+                            (hotelForm || hotel).geoFence?.state,
+                            (hotelForm || hotel).geoFence?.pincode ? `PIN: ${(hotelForm || hotel).geoFence.pincode}` : ''
+                          ].filter(Boolean).join(', ')}
+                        </div>
+                      )}
                       <div className="mt-0.5 text-[10px] font-mono font-medium text-emerald-700 dark:text-emerald-200/80">
                         Lat: {Number((hotelForm || hotel).geoFence.lat).toFixed(6)}, Lng: {Number((hotelForm || hotel).geoFence.lng).toFixed(6)} • Radius: {(hotelForm || hotel).geoFence?.radiusMeters || 100}m
                         {((hotelForm || hotel).geoFence?.updatedAt || (hotelForm || hotel).geoFence?.updated_at) && (
@@ -2012,6 +2022,12 @@ export default function AdminPanel({
         initialLat={(hotelForm || hotel).geoFence?.lat}
         initialLng={(hotelForm || hotel).geoFence?.lng}
         initialRadius={(hotelForm || hotel).geoFence?.radiusMeters || 100}
+        initialAddress={{
+          area: (hotelForm || hotel).geoFence?.area || '',
+          city: (hotelForm || hotel).geoFence?.city || '',
+          state: (hotelForm || hotel).geoFence?.state || '',
+          pincode: (hotelForm || hotel).geoFence?.pincode || ''
+        }}
         hotelName={hotel.name}
         onSave={async (geoData) => {
           const nextGeo = {
@@ -2021,12 +2037,17 @@ export default function AdminPanel({
             lng: Number(geoData.lng),
             radiusMeters: Number(geoData.radiusMeters),
             maxAccuracyMeters: Number((hotelForm || hotel).geoFence?.maxAccuracyMeters || 100),
+            area: geoData.area || '',
+            city: geoData.city || '',
+            state: geoData.state || '',
+            pincode: geoData.pincode || '',
             updatedAt: geoData.updatedAt || new Date().toISOString()
           };
           const savedHotel = await updateHotel({ geoFence: nextGeo });
           setHotelForm({ ...(hotelForm || hotel), geoFence: savedHotel?.geoFence || nextGeo });
+          const placeLabel = [nextGeo.area, nextGeo.city, nextGeo.pincode].filter(Boolean).join(', ');
           setGeoStatusMsg(
-            `✅ Saved! Lat: ${Number(nextGeo.lat).toFixed(5)}, Lng: ${Number(nextGeo.lng).toFixed(5)}, Radius: ${nextGeo.radiusMeters}m (${new Date(nextGeo.updatedAt).toLocaleTimeString()})`
+            `✅ Saved${placeLabel ? ` (${placeLabel})` : ''}! Lat: ${Number(nextGeo.lat).toFixed(5)}, Lng: ${Number(nextGeo.lng).toFixed(5)}, Radius: ${nextGeo.radiusMeters}m`
           );
         }}
       />

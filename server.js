@@ -1200,6 +1200,10 @@ app.put('/api/hotel', (req, res) => {
       lng: coordsValid ? nextLng : null,
       radiusMeters: clampRadiusMeters(geoFence.radiusMeters ?? prevGeo.radiusMeters, 100),
       maxAccuracyMeters: Math.max(30, Math.min(300, Number(geoFence.maxAccuracyMeters ?? prevGeo.maxAccuracyMeters ?? 100) || 100)),
+      area: String(geoFence.area ?? prevGeo.area ?? '').trim().slice(0, 120),
+      city: String(geoFence.city ?? prevGeo.city ?? '').trim().slice(0, 80),
+      state: String(geoFence.state ?? prevGeo.state ?? '').trim().slice(0, 80),
+      pincode: String(geoFence.pincode ?? prevGeo.pincode ?? '').replace(/\D/g, '').slice(0, 6),
       updatedAt: nowIso,
       updated_at: nowIso
     };

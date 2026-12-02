@@ -4,12 +4,22 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { clampRadiusMeters, MIN_RADIUS_METERS, MAX_RADIUS_METERS } from '../utils/geo';
 
+const INDIAN_STATES = [
+  'Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar', 'Chhattisgarh', 'Delhi',
+  'Goa', 'Gujarat', 'Haryana', 'Himachal Pradesh', 'Jammu & Kashmir', 'Jharkhand',
+  'Karnataka', 'Kerala', 'Ladakh', 'Madhya Pradesh', 'Maharashtra', 'Manipur',
+  'Meghalaya', 'Mizoram', 'Nagaland', 'Odisha', 'Puducherry', 'Punjab', 'Rajasthan',
+  'Sikkim', 'Tamil Nadu', 'Telangana', 'Tripura', 'Uttar Pradesh', 'Uttarakhand',
+  'West Bengal', 'Chandigarh', 'Andaman & Nicobar', 'Dadra & Nagar Haveli and Daman & Diu', 'Lakshadweep'
+];
+
 export default function GeoFenceMapModal({
   isOpen,
   onClose,
   initialLat,
   initialLng,
   initialRadius = 100,
+  initialAddress = null,
   hotelName = 'Hotel',
   onSave
 }) {
@@ -21,9 +31,17 @@ export default function GeoFenceMapModal({
   const [lat, setLat] = useState(() => (initialLat != null ? Number(initialLat) : 26.9124));
   const [lng, setLng] = useState(() => (initialLng != null ? Number(initialLng) : 75.7873));
   const [radius, setRadius] = useState(() => clampRadiusMeters(initialRadius, 100));
+  const [area, setArea] = useState(() => initialAddress?.area || '');
+  const [city, setCity] = useState(() => initialAddress?.city || '');
+  const [indianState, setIndianState] = useState(() => initialAddress?.state || '');
+  const [pincode, setPincode] = useState(() => initialAddress?.pincode || '');
+  const [manualLatInput, setManualLatInput] = useState(() => (initialLat != null ? String(initialLat) : ''));
+  const [manualLngInput, setManualLngInput] = useState(() => (initialLng != null ? String(initialLng) : ''));
+  const [showManualFields, setShowManualFields] = useState(true);
   const [locating, setLocating] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState([]);
   const [searching, setSearching] = useState(false);
 
   // Custom DivIcon for sharp, modern look without broken asset paths
@@ -55,9 +73,21 @@ export default function GeoFenceMapModal({
 
   useEffect(() => {
     if (!isOpen) return;
-    if (initialLat != null) setLat(Number(initialLat));
-    if (initialLng != null) setLng(Number(initialLng));
-    if (initialRadius != null) setRadius(Number(initialRadius));
+    if (initialLat != null) {
+      setLat(Number(initialLat));
+      setManualLatInput(String(Number(initialLat).toFixed(6)));
+    }
+    if (initialLng != null) {
+      setLng(Number(initialLng));
+      setManualLngInput(String(Number(initialLng).toFixed(6)));
+    }
+    if (initialRadius != null) setRadius(clampRadiusMeters(initialRadius, 100));
+    if (initialAddress) {
+      if (initialAddress.area !== undefined) setArea(initialAddress.area || '');
+      if (initialAddress.city !== undefined) setCity(initialAddress.city || '');
+      if (initialAddress.state !== undefined) setIndianState(initialAddress.state || '');
+      if (initialAddress.pincode !== undefined) setPincode(initialAddress.pincode || '');
+    }
 
     // Small delay to ensure modal DOM is mounted and has dimensions
     const timer = setTimeout(() => {
@@ -170,6 +200,8 @@ export default function GeoFenceMapModal({
     const cleanLng = Number(Number(newLng).toFixed(6));
     setLat(cleanLat);
     setLng(cleanLng);
+    setManualLatInput(String(cleanLat));
+    setManualLngInput(String(cleanLng));
     if (mapInstanceRef.current) {
       mapInstanceRef.current.setView([cleanLat, cleanLng], zoomLevel);
     }
@@ -223,27 +255,108 @@ export default function GeoFenceMapModal({
     }
   };
 
-  const handleSearchPlace = async (e) => {
-    e.preventDefault();
-    if (!searchQuery.trim() || searching) return;
+  const selectIndiaResult = (item) => {
+    const addr = item.address || {};
+    const parsedArea =
+      addr.suburb || addr.neighbourhood || addr.road || addr.village || addr.town || '';
+    const parsedCity =
+      addr.city || addr.town || addr.state_district || addr.county || '';
+    const parsedState = addr.state || '';
+    const parsedPin = String(addr.postcode || '').replace(/\D/g, '').slice(0, 6);
+
+    if (parsedArea) setArea(parsedArea);
+    if (parsedCity) setCity(parsedCity);
+    if (parsedState) setIndianState(parsedState);
+    if (parsedPin.length === 6) setPincode(parsedPin);
+
+    moveMapPin(Number(item.lat), Number(item.lon), 17);
+    setSearchResults([]);
+    setStatusMsg(`📍 Pinned: ${[parsedArea, parsedCity, parsedPin].filter(Boolean).join(', ') || item.display_name.split(',').slice(0, 2).join(', ')}. Drag 🏨 pin onto exact building!`);
+  };
+
+  const locateByIndiaQuery = async (rawQuery) => {
+    const q = String(rawQuery || '').trim();
+    if (!q || searching) return;
     setSearching(true);
-    setStatusMsg('🔍 Searching location on map...');
+    setSearchResults([]);
+    setStatusMsg('🔍 Searching across India (cities, areas & PIN codes)...');
     try {
-      const res = await fetch(
-        `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(searchQuery.trim())}`
-      );
-      const data = await res.json();
-      if (Array.isArray(data) && data.length > 0) {
-        moveMapPin(Number(data[0].lat), Number(data[0].lon), 17);
-        setStatusMsg(`📍 Moved to "${data[0].display_name.split(',').slice(0, 2).join(',')}". Drag 🏨 pin to exact spot!`);
+      const isPin = /^\d{6}$/.test(q);
+      let results = [];
+      if (isPin) {
+        const resPin = await fetch(
+          `https://nominatim.openstreetmap.org/search?format=json&countrycodes=in&addressdetails=1&limit=6&postalcode=${encodeURIComponent(q)}`
+        );
+        results = await resPin.json();
+        if (!Array.isArray(results) || results.length === 0) {
+          // Fallback: lookup official India Post Office details for this PIN, then locate on India map
+          try {
+            const poRes = await fetch(`https://api.postalpincode.in/pincode/${encodeURIComponent(q)}`);
+            const poJson = await poRes.json();
+            const po = poJson?.[0]?.PostOffice?.[0];
+            if (po) {
+              setPincode(q);
+              if (po.Name) setArea(po.Name);
+              if (po.District) setCity(po.District);
+              if (po.State) setIndianState(po.State);
+              const geoFallback = await fetch(
+                `https://nominatim.openstreetmap.org/search?format=json&countrycodes=in&addressdetails=1&limit=5&q=${encodeURIComponent(`${po.Block || po.Name}, ${po.District}, ${po.State}, India`)}`
+              );
+              results = await geoFallback.json();
+            }
+          } catch {}
+        } else {
+          setPincode(q);
+        }
       } else {
-        setStatusMsg('❌ Place not found. Try a nearby landmark or city name.');
+        const res = await fetch(
+          `https://nominatim.openstreetmap.org/search?format=json&countrycodes=in&addressdetails=1&limit=6&q=${encodeURIComponent(q)}`
+        );
+        results = await res.json();
+      }
+
+      if (Array.isArray(results) && results.length > 0) {
+        if (results.length === 1) {
+          selectIndiaResult(results[0]);
+        } else {
+          setSearchResults(results);
+          selectIndiaResult(results[0]);
+          setSearchResults(results);
+          setStatusMsg(`📍 Found ${results.length} matches in India — pick exact area below or drag 🏨 pin!`);
+        }
+      } else {
+        setStatusMsg('❌ Not found in India map. Try city + state (e.g. "Indore, MP") or paste Lat/Lng manually.');
       }
     } catch {
-      setStatusMsg('❌ Search failed. Check internet or drag the 🏨 pin on map.');
+      setStatusMsg('❌ Search failed. Check internet or paste Lat/Lng / drag 🏨 pin.');
     } finally {
       setSearching(false);
     }
+  };
+
+  const handleSearchPlace = async (e) => {
+    e.preventDefault();
+    await locateByIndiaQuery(searchQuery);
+  };
+
+  const handleLocateFromManualAddress = async () => {
+    const query = [area.trim(), city.trim(), indianState.trim(), pincode.trim()].filter(Boolean).join(', ');
+    if (!query) {
+      setStatusMsg('⚠️ Enter Area, City, State or 6-digit PIN Code first.');
+      return;
+    }
+    await locateByIndiaQuery(pincode.trim().length === 6 && !area.trim() && !city.trim() ? pincode.trim() : query);
+  };
+
+  const handleApplyManualCoords = () => {
+    const nLat = Number(manualLatInput);
+    const nLng = Number(manualLngInput);
+    if (!Number.isFinite(nLat) || !Number.isFinite(nLng) || nLat < 6 || nLat > 38 || nLng < 68 || nLng > 98) {
+      setStatusMsg('⚠️ Enter valid India coordinates (Lat ~6–38, Lng ~68–98).');
+      return;
+    }
+    moveMapPin(nLat, nLng, 18);
+    setStatusMsg(`✅ Applied coordinates (${nLat.toFixed(5)}, ${nLng.toFixed(5)}). Click Save below!`);
   };
 
   const handleSave = () => {
@@ -252,6 +365,10 @@ export default function GeoFenceMapModal({
       lat: Number(lat),
       lng: Number(lng),
       radiusMeters: cleanRadius,
+      area: area.trim(),
+      city: city.trim(),
+      state: indianState.trim(),
+      pincode: String(pincode || '').replace(/\D/g, '').slice(0, 6),
       updatedAt: new Date().toISOString()
     });
     onClose();
@@ -270,10 +387,10 @@ export default function GeoFenceMapModal({
             </div>
             <div>
               <h2 className="text-sm font-extrabold tracking-tight sm:text-base">
-                Interactive Geo-Fence Map
+                🇮🇳 All-India Business Location &amp; Geo-Fence
               </h2>
               <p className="text-[10px] text-slate-400">
-                नक्शे पर होटल का दायरा (Circle) सेट करें — इस दायरे से बाहर का ऑर्डर ब्लॉक रहेगा!
+                भारत के किसी भी शहर, एरिया या PIN Code पर पिन सेट करें — दायरे से बाहर ऑर्डर ब्लॉक रहेगा!
               </p>
             </div>
           </div>
@@ -285,36 +402,53 @@ export default function GeoFenceMapModal({
           </button>
         </div>
 
-        {/* Search Bar + Quick Locate Toolbar */}
-        <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 dark:border-white/10 dark:bg-[#121217]">
-          <form onSubmit={handleSearchPlace} className="flex flex-1 min-w-[180px] items-center gap-1.5">
-            <div className="relative flex-1">
-              <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search area / city / market..."
-                className="w-full rounded-xl border border-slate-200 bg-white py-1.5 pl-8 pr-3 text-xs text-slate-900 focus:border-orange-500 focus:outline-none dark:border-white/15 dark:bg-[#1C1C24] dark:text-white"
-              />
-            </div>
+        {/* India Search Bar + Quick Locate Toolbar */}
+        <div className="border-b border-slate-200 bg-slate-50 px-3 py-2 space-y-2 dark:border-white/10 dark:bg-[#121217]">
+          <div className="flex flex-wrap items-center gap-2">
+            <form onSubmit={handleSearchPlace} className="flex flex-1 min-w-[200px] items-center gap-1.5">
+              <div className="relative flex-1">
+                <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search India city, area, or 6-digit PIN (e.g. 302001, Indore)..."
+                  className="w-full rounded-xl border border-slate-200 bg-white py-1.5 pl-8 pr-3 text-xs text-slate-900 focus:border-orange-500 focus:outline-none dark:border-white/15 dark:bg-[#1C1C24] dark:text-white"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={searching}
+                className="rounded-xl bg-slate-800 px-3 py-1.5 text-xs font-bold text-white hover:bg-slate-700 disabled:opacity-50 dark:bg-white/15 dark:hover:bg-white/25"
+              >
+                {searching ? '...' : 'Search 🇮🇳'}
+              </button>
+            </form>
             <button
-              type="submit"
-              disabled={searching}
-              className="rounded-xl bg-slate-800 px-3 py-1.5 text-xs font-bold text-white hover:bg-slate-700 disabled:opacity-50 dark:bg-white/15 dark:hover:bg-white/25"
+              type="button"
+              onClick={() => handleLocateMe(true)}
+              disabled={locating}
+              className="flex items-center gap-1.5 rounded-xl bg-orange-500 px-3.5 py-1.5 text-xs font-extrabold text-white shadow-sm hover:bg-orange-600 active:scale-95 transition disabled:opacity-60"
             >
-              {searching ? '...' : 'Go'}
+              <Navigation className={`h-3.5 w-3.5 ${locating ? 'animate-spin' : ''}`} />
+              {locating ? 'Detecting...' : '📍 Live Location'}
             </button>
-          </form>
-          <button
-            type="button"
-            onClick={() => handleLocateMe(true)}
-            disabled={locating}
-            className="flex items-center gap-1.5 rounded-xl bg-orange-500 px-3.5 py-1.5 text-xs font-extrabold text-white shadow-sm hover:bg-orange-600 active:scale-95 transition disabled:opacity-60"
-          >
-            <Navigation className={`h-3.5 w-3.5 ${locating ? 'animate-spin' : ''}`} />
-            {locating ? 'Detecting...' : '📍 Use My Live Location'}
-          </button>
+          </div>
+
+          {searchResults.length > 1 && (
+            <div className="flex flex-wrap gap-1.5 max-h-20 overflow-y-auto">
+              {searchResults.map((item) => (
+                <button
+                  key={item.place_id}
+                  type="button"
+                  onClick={() => selectIndiaResult(item)}
+                  className="rounded-lg border border-orange-300/60 bg-orange-50 px-2.5 py-1 text-left text-[10px] font-bold text-orange-950 hover:bg-orange-100 dark:border-orange-500/30 dark:bg-orange-500/15 dark:text-orange-200"
+                >
+                  📍 {item.display_name.split(',').slice(0, 3).join(', ')}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Map Container */}
@@ -339,10 +473,10 @@ export default function GeoFenceMapModal({
         </div>
 
         {/* Bottom Controls Panel */}
-        <div className="border-t border-slate-200 bg-white p-3 sm:p-4 space-y-3 dark:border-white/10 dark:bg-[#17171D] dark:text-slate-100">
+        <div className="max-h-[46vh] overflow-y-auto border-t border-slate-200 bg-white p-3 sm:p-4 space-y-2.5 dark:border-white/10 dark:bg-[#17171D] dark:text-slate-100">
           {/* Coordinates & Radius Badges */}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               <span className="flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1 text-[11px] font-mono font-bold text-slate-700 dark:bg-white/10 dark:text-slate-200">
                 <MapPin className="h-3 w-3 text-orange-500" />
                 {lat.toFixed(5)}, {lng.toFixed(5)}
@@ -352,10 +486,87 @@ export default function GeoFenceMapModal({
               </span>
             </div>
 
-            {statusMsg && (
-              <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">{statusMsg}</span>
-            )}
+            <button
+              type="button"
+              onClick={() => setShowManualFields((v) => !v)}
+              className="text-[11px] font-extrabold text-orange-600 hover:underline dark:text-orange-400"
+            >
+              {showManualFields ? 'Hide Manual Address ▲' : '✏️ Enter Area / PIN / Coords ▼'}
+            </button>
           </div>
+
+          {showManualFields && (
+            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-2.5 space-y-2 dark:border-white/10 dark:bg-[#101015]">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                <input
+                  type="text"
+                  value={area}
+                  onChange={(e) => setArea(e.target.value)}
+                  placeholder="Area / Market / Landmark"
+                  className="col-span-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] text-slate-900 dark:border-white/15 dark:bg-[#1C1C24] dark:text-white"
+                />
+                <input
+                  type="text"
+                  value={city}
+                  onChange={(e) => setCity(e.target.value)}
+                  placeholder="City (e.g. Jaipur)"
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] text-slate-900 dark:border-white/15 dark:bg-[#1C1C24] dark:text-white"
+                />
+                <input
+                  type="tel"
+                  maxLength={6}
+                  value={pincode}
+                  onChange={(e) => setPincode(e.target.value.replace(/\D/g, ''))}
+                  placeholder="PIN (6-digit)"
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-mono text-slate-900 dark:border-white/15 dark:bg-[#1C1C24] dark:text-white"
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <select
+                  value={indianState}
+                  onChange={(e) => setIndianState(e.target.value)}
+                  className="flex-1 min-w-[140px] rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] text-slate-900 dark:border-white/15 dark:bg-[#1C1C24] dark:text-white"
+                >
+                  <option value="">Select Indian State / UT...</option>
+                  {INDIAN_STATES.map((st) => (
+                    <option key={st} value={st}>{st}</option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={handleLocateFromManualAddress}
+                  disabled={searching}
+                  className="rounded-lg bg-orange-500 px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-orange-600 disabled:opacity-50"
+                >
+                  📍 Find Address on Map
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-200 dark:border-white/10">
+                <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">Manual GPS:</span>
+                <input
+                  type="text"
+                  value={manualLatInput}
+                  onChange={(e) => setManualLatInput(e.target.value)}
+                  placeholder="Lat (e.g. 26.9124)"
+                  className="w-28 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] font-mono text-slate-900 dark:border-white/15 dark:bg-[#1C1C24] dark:text-white"
+                />
+                <input
+                  type="text"
+                  value={manualLngInput}
+                  onChange={(e) => setManualLngInput(e.target.value)}
+                  placeholder="Lng (e.g. 75.7873)"
+                  className="w-28 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] font-mono text-slate-900 dark:border-white/15 dark:bg-[#1C1C24] dark:text-white"
+                />
+                <button
+                  type="button"
+                  onClick={handleApplyManualCoords}
+                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[10px] font-extrabold text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:bg-white/10 dark:text-white"
+                >
+                  Apply Coords
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Slider and Presets */}
           <div className="space-y-1.5">

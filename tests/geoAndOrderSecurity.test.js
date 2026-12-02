@@ -90,13 +90,25 @@ test('Server-side geofence, QR session token, rate limit & Admin approval flow',
       await sleep(250);
     }
 
-    // Configure restaurant GPS boundary via Admin API (Step 2)
+    // Configure restaurant GPS boundary via Admin API (Step 2 + India Address/PIN)
     const hotelUp = await api('/api/hotel?slug=royal-spice', 'PUT', {
-      geoFence: { enabled: true, lat: String(REST_LAT), lng: String(REST_LNG), radiusMeters: 100, maxAccuracyMeters: 100 }
+      geoFence: {
+        enabled: true,
+        lat: String(REST_LAT),
+        lng: String(REST_LNG),
+        radiusMeters: 100,
+        maxAccuracyMeters: 100,
+        area: 'Connaught Place',
+        city: 'New Delhi',
+        state: 'Delhi',
+        pincode: '110001'
+      }
     });
     assert.equal(hotelUp.status, 200);
     assert.equal(typeof hotelUp.data.geoFence.lat, 'number');
     assert.equal(hotelUp.data.geoFence.radiusMeters, 100);
+    assert.equal(hotelUp.data.geoFence.city, 'New Delhi');
+    assert.equal(hotelUp.data.geoFence.pincode, '110001');
     assert.ok(hotelUp.data.geoFence.updatedAt);
 
     // Establish valid dining QR session inside restaurant
