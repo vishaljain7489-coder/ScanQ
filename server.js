@@ -5,6 +5,7 @@ import path from 'path';
 import crypto from 'crypto';
 import https from 'https';
 import { fileURLToPath } from 'url';
+import { haversineMeters, validateGeoCheck, clampRadiusMeters, isValidCoordinatePair } from './src/utils/geo.js';
 
 const SIGNING_SECRET = process.env.SCANQ_SECRET || 'scanq-secure-hmac-key-2026';
 
@@ -94,7 +95,7 @@ function createDefaultRestaurant(slug = 'royal-spice', name = 'Royal Spice Kitch
       kitchenPin: '1234',
       tableLockEnabled: true,
       diningSessionMinutes: 60,
-      geoFence: { enabled: true, lat: null, lng: null, radiusMeters: 100 }
+      geoFence: { enabled: true, lat: null, lng: null, radiusMeters: 100, maxAccuracyMeters: 100, updatedAt: null }
     },
     subscription: {
       ownerName,
@@ -158,7 +159,12 @@ function normalizeStore(store) {
     if (!r.hotel) r.hotel = {};
     if (r.hotel.tableLockEnabled === undefined) r.hotel.tableLockEnabled = true;
     if (!r.hotel.diningSessionMinutes) r.hotel.diningSessionMinutes = 60;
-    if (!r.hotel.geoFence) r.hotel.geoFence = { enabled: true, lat: null, lng: null, radiusMeters: 100 };
+    if (!r.hotel.geoFence) {
+      r.hotel.geoFence = { enabled: true, lat: null, lng: null, radiusMeters: 100, maxAccuracyMeters: 100, updatedAt: null };
+    } else {
+      r.hotel.geoFence.radiusMeters = clampRadiusMeters(r.hotel.geoFence.radiusMeters, 100);
+      if (!r.hotel.geoFence.maxAccuracyMeters) r.hotel.geoFence.maxAccuracyMeters = 100;
+    }
     if (!Array.isArray(r.categories) || r.categories.length === 0) r.categories = structuredClone(sample.categories);
     if (!Array.isArray(r.menu) || r.menu.length === 0) r.menu = structuredClone(sample.menu);
     if (!Array.isArray(r.outsideAttempts)) r.outsideAttempts = [];
@@ -235,41 +241,47 @@ function getSafeTenantState(tenant) {
   };
 }
 
-function recordOutsideAttempt(tenant, { tableNumber, guestName = 'Guest', latitude, longitude, accuracy = null, distanceMeters = null, allowedRadius = 100, action = 'QR Scan', req }) {
-  if (!tenant || latitude == null || longitude == null) return null;
+function recordOutsideAttempt(tenant, { tableNumber, guestName = 'Guest', latitude = null, longitude = null, accuracy = null, distanceMeters = null, allowedRadius = 100, action = 'QR Scan', reason = '', req }) {
+  if (!tenant) return null;
   tenant.outsideAttempts = tenant.outsideAttempts || [];
   const now = new Date();
   const { dateIST, timeIST } = formatISTDateTime(now);
   const ip = String(req?.headers?.['x-forwarded-for'] || req?.ip || '').split(',')[0].trim();
   const deviceLabel = parseDeviceLabel(req?.headers?.['user-agent'] || '');
 
-  // Deduplicate rapid repeated watchPosition ticks from same location/table within 15s
+  // Deduplicate rapid repeated watchPosition ticks from same location/table/action within 15s
   const recent = tenant.outsideAttempts[0];
   if (
     recent &&
     recent.tableNumber === Number(tableNumber) &&
+    recent.action === action &&
     now.getTime() - new Date(recent.createdAt).getTime() < 15000 &&
-    Math.abs(Number(recent.latitude) - Number(latitude)) < 0.0002 &&
-    Math.abs(Number(recent.longitude) - Number(longitude)) < 0.0002
+    ((latitude == null && recent.latitude == null) ||
+      (latitude != null &&
+        recent.latitude != null &&
+        Math.abs(Number(recent.latitude) - Number(latitude)) < 0.0002 &&
+        Math.abs(Number(recent.longitude) - Number(longitude)) < 0.0002))
   ) {
     return recent;
   }
 
+  const hasCoords = isValidCoordinatePair(latitude, longitude);
   const entry = {
     id: `OUT-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
     tableNumber: Number(tableNumber) || 0,
     guestName: String(guestName || 'Guest').trim(),
     action,
-    latitude: Number(Number(latitude).toFixed(6)),
-    longitude: Number(Number(longitude).toFixed(6)),
-    accuracy: accuracy != null ? Math.round(Number(accuracy)) : null,
-    distanceMeters: distanceMeters != null ? Math.round(Number(distanceMeters)) : null,
+    reason: String(reason || '').slice(0, 200),
+    latitude: hasCoords ? Number(Number(latitude).toFixed(6)) : null,
+    longitude: hasCoords ? Number(Number(longitude).toFixed(6)) : null,
+    accuracy: accuracy != null && Number.isFinite(Number(accuracy)) ? Math.round(Number(accuracy)) : null,
+    distanceMeters: distanceMeters != null && Number.isFinite(Number(distanceMeters)) ? Math.round(Number(distanceMeters)) : null,
     allowedRadius: Number(allowedRadius) || 100,
     dateIST,
     timeIST,
     deviceLabel,
     ip,
-    mapsUrl: `https://www.google.com/maps?q=${Number(latitude).toFixed(6)},${Number(longitude).toFixed(6)}`,
+    mapsUrl: hasCoords ? `https://www.google.com/maps?q=${Number(latitude).toFixed(6)},${Number(longitude).toFixed(6)}` : null,
     createdAt: now.toISOString()
   };
 
@@ -424,8 +436,8 @@ app.post('/api/security/log-outside', (req, res) => {
   const gf = tenant.hotel.geoFence || {};
   const allowedRadius = Number(gf.radiusMeters) || 100;
   const computedDist =
-    gf.lat != null && gf.lng != null
-      ? Math.round(distanceMeters(Number(gf.lat), Number(gf.lng), Number(latitude), Number(longitude)))
+    gf.lat != null && gf.lng != null && isValidCoordinatePair(latitude, longitude)
+      ? Math.round(haversineMeters(Number(gf.lat), Number(gf.lng), Number(latitude), Number(longitude)))
       : clientDist != null
       ? Math.round(Number(clientDist))
       : null;
@@ -452,10 +464,29 @@ app.delete('/api/security/outside-attempts', (req, res) => {
   res.json({ ok: true });
 });
 
+// Per-device / IP sliding window rate limiter for order & QR access endpoints
+const rateLimitBuckets = new Map();
+function checkRateLimit(key, limit = 6, windowMs = 60000) {
+  const now = Date.now();
+  const arr = (rateLimitBuckets.get(key) || []).filter((ts) => now - ts < windowMs);
+  if (arr.length >= limit) {
+    rateLimitBuckets.set(key, arr);
+    return false;
+  }
+  arr.push(now);
+  rateLimitBuckets.set(key, arr);
+  if (rateLimitBuckets.size > 2000) {
+    for (const [k, v] of rateLimitBuckets.entries()) {
+      if (v.every((ts) => now - ts >= windowMs)) rateLimitBuckets.delete(k);
+    }
+  }
+  return true;
+}
+
 // Table Lock & Mandatory GPS Access Gate
 app.post('/api/table/request-access', (req, res) => {
   const tenant = getTenant(req);
-  const { tableNumber, guestName = 'Guest', latitude, longitude, accuracy, existingToken } = req.body || {};
+  const { tableNumber, guestName = 'Guest', latitude, longitude, accuracy, locationTimestamp, existingToken, deviceId = '' } = req.body || {};
   const table = Number(tableNumber);
   if (!table) return res.status(400).json({ error: 'Valid Table number is required' });
 
@@ -470,40 +501,45 @@ app.post('/api/table/request-access', (req, res) => {
   tenant.tableSessions = tenant.tableSessions || {};
   tenant.tableApprovals = tenant.tableApprovals || {};
   const current = pruneExpiredTableSession(tenant, table);
-  const gf = tenant.hotel.geoFence;
+  const gf = tenant.hotel.geoFence || {};
   let distMeters = null;
 
-  // 1. Mandatory GPS Check
-  if (gf?.enabled) {
-    if (latitude == null || longitude == null) {
+  // 1. Strict Mandatory GPS Check (Haversine + Accuracy + Timestamp; never trusts client flags)
+  if (gf.enabled !== false) {
+    const geoRes = validateGeoCheck({
+      restaurantLat: gf.lat,
+      restaurantLng: gf.lng,
+      radiusMeters: gf.radiusMeters || 100,
+      maxAccuracyMeters: gf.maxAccuracyMeters || 100,
+      customerLat: latitude,
+      customerLng: longitude,
+      accuracy,
+      locationTimestamp: locationTimestamp ?? Date.now()
+    });
+    if (!geoRes.ok) {
+      recordOutsideAttempt(tenant, {
+        tableNumber: table,
+        guestName,
+        latitude,
+        longitude,
+        accuracy,
+        distanceMeters: geoRes.distanceMeters ?? null,
+        allowedRadius: gf.radiusMeters || 100,
+        action: `QR Scan (${geoRes.code})`,
+        reason: geoRes.error,
+        req
+      });
       return res.status(403).json({
-        gpsRequired: true,
-        error: 'Location permission is required to open the menu and place an order.'
+        outsideFence: Boolean(geoRes.outsideFence),
+        gpsRequired: Boolean(geoRes.gpsRequired) || geoRes.code === 'RESTAURANT_LOCATION_NOT_SET',
+        code: geoRes.code,
+        distanceMeters: geoRes.distanceMeters ?? null,
+        allowedRadius: geoRes.allowedRadius ?? (gf.radiusMeters || 100),
+        accuracyMeters: geoRes.accuracyMeters ?? null,
+        error: geoRes.error
       });
     }
-    if (gf.lat != null && gf.lng != null) {
-      distMeters = Math.round(distanceMeters(Number(gf.lat), Number(gf.lng), Number(latitude), Number(longitude)));
-      const maxRadius = Number(gf.radiusMeters) || 100;
-      if (distMeters > maxRadius) {
-        recordOutsideAttempt(tenant, {
-          tableNumber: table,
-          guestName,
-          latitude,
-          longitude,
-          accuracy,
-          distanceMeters: distMeters,
-          allowedRadius: maxRadius,
-          action: 'QR Scan',
-          req
-        });
-        return res.status(403).json({
-          outsideFence: true,
-          distanceMeters: distMeters,
-          allowedRadius: maxRadius,
-          error: `You are ${distMeters}m away from the restaurant (Allowed circle: ${maxRadius}m). Ordering only works inside the restaurant!`
-        });
-      }
-    }
+    distMeters = geoRes.distanceMeters;
   }
 
   // 2. Family / Group Same-Table Auto-Open Window:
@@ -754,49 +790,54 @@ app.post('/api/table/:tableNumber/approve', (req, res) => {
 // Post-Approve Live GPS Track -> Verifies inside Map Circle and issues Random Code Box on Screen
 app.post('/api/table/confirm-gps-and-code', (req, res) => {
   const tenant = getTenant(req);
-  const { tableNumber, sessionToken, latitude, longitude, accuracy } = req.body || {};
+  const { tableNumber, sessionToken, latitude, longitude, accuracy, locationTimestamp } = req.body || {};
   const table = Number(tableNumber);
   if (!table) return res.status(400).json({ error: 'Table number required' });
 
   tenant.tableSessions = tenant.tableSessions || {};
   tenant.tableApprovals = tenant.tableApprovals || {};
-  const session = tenant.tableSessions[table];
+  const session = pruneExpiredTableSession(tenant, table);
   if (!session || session.status !== 'occupied' || (sessionToken && session.token !== String(sessionToken).trim())) {
     return res.status(403).json({ error: 'Table approval expired or not found.' });
   }
 
-  const gf = tenant.hotel.geoFence;
+  const gf = tenant.hotel.geoFence || {};
   let distMeters = null;
-  if (gf?.enabled) {
-    if (latitude == null || longitude == null) {
+  if (gf.enabled !== false) {
+    const geoRes = validateGeoCheck({
+      restaurantLat: gf.lat,
+      restaurantLng: gf.lng,
+      radiusMeters: gf.radiusMeters || 100,
+      maxAccuracyMeters: gf.maxAccuracyMeters || 100,
+      customerLat: latitude,
+      customerLng: longitude,
+      accuracy,
+      locationTimestamp: locationTimestamp ?? Date.now()
+    });
+    if (!geoRes.ok) {
+      recordOutsideAttempt(tenant, {
+        tableNumber: table,
+        guestName: session.guestName || 'Guest',
+        latitude,
+        longitude,
+        accuracy,
+        distanceMeters: geoRes.distanceMeters ?? null,
+        allowedRadius: gf.radiusMeters || 100,
+        action: `Post-Approve GPS Fail (${geoRes.code})`,
+        reason: geoRes.error,
+        req
+      });
       return res.status(403).json({
-        gpsRequired: true,
-        error: 'GPS Location is required after approval to generate your ordering code.'
+        outsideFence: Boolean(geoRes.outsideFence),
+        gpsRequired: Boolean(geoRes.gpsRequired) || geoRes.code === 'RESTAURANT_LOCATION_NOT_SET',
+        code: geoRes.code,
+        distanceMeters: geoRes.distanceMeters ?? null,
+        allowedRadius: geoRes.allowedRadius ?? (gf.radiusMeters || 100),
+        accuracyMeters: geoRes.accuracyMeters ?? null,
+        error: geoRes.error
       });
     }
-    if (gf.lat != null && gf.lng != null) {
-      distMeters = Math.round(distanceMeters(Number(gf.lat), Number(gf.lng), Number(latitude), Number(longitude)));
-      const maxRadius = Number(gf.radiusMeters) || 100;
-      if (distMeters > maxRadius) {
-        recordOutsideAttempt(tenant, {
-          tableNumber: table,
-          guestName: session.guestName || 'Guest',
-          latitude,
-          longitude,
-          accuracy,
-          distanceMeters: distMeters,
-          allowedRadius: maxRadius,
-          action: 'Post-Approve GPS Fail',
-          req
-        });
-        return res.status(403).json({
-          outsideFence: true,
-          distanceMeters: distMeters,
-          allowedRadius: maxRadius,
-          error: `GPS Check Failed: You are ${distMeters}m away (Allowed: ${maxRadius}m).`
-        });
-      }
-    }
+    distMeters = geoRes.distanceMeters;
   }
 
   session.latitude = latitude ?? session.latitude;
@@ -1144,6 +1185,23 @@ app.post('/api/auth/verify', (req, res) => {
 app.put('/api/hotel', (req, res) => {
   const tenant = getTenant(req);
   const { name, tagline, totalTables, gstPercent, upiId, adminPin, kitchenPin, ownerPassword, geoFence, tableLockEnabled, diningSessionMinutes } = req.body;
+  let sanitizedGeo = undefined;
+  if (geoFence !== undefined) {
+    const prevGeo = tenant.hotel?.geoFence || {};
+    const nextLat = geoFence.lat != null && geoFence.lat !== '' ? Number(geoFence.lat) : null;
+    const nextLng = geoFence.lng != null && geoFence.lng !== '' ? Number(geoFence.lng) : null;
+    const coordsValid = isValidCoordinatePair(nextLat, nextLng);
+    const nowIso = new Date().toISOString();
+    sanitizedGeo = {
+      enabled: geoFence.enabled !== false,
+      lat: coordsValid ? nextLat : null,
+      lng: coordsValid ? nextLng : null,
+      radiusMeters: clampRadiusMeters(geoFence.radiusMeters ?? prevGeo.radiusMeters, 100),
+      maxAccuracyMeters: Math.max(30, Math.min(300, Number(geoFence.maxAccuracyMeters ?? prevGeo.maxAccuracyMeters ?? 100) || 100)),
+      updatedAt: nowIso,
+      updated_at: nowIso
+    };
+  }
   tenant.hotel = {
     ...tenant.hotel,
     ...(name !== undefined ? { name } : {}),
@@ -1153,7 +1211,7 @@ app.put('/api/hotel', (req, res) => {
     ...(upiId !== undefined ? { upiId: upiId.trim() } : {}),
     ...(adminPin !== undefined && adminPin.trim() ? { adminPin: adminPin.trim() } : {}),
     ...(kitchenPin !== undefined && kitchenPin.trim() ? { kitchenPin: kitchenPin.trim() } : {}),
-    ...(geoFence !== undefined ? { geoFence } : {}),
+    ...(sanitizedGeo !== undefined ? { geoFence: sanitizedGeo } : {}),
     ...(tableLockEnabled !== undefined ? { tableLockEnabled: Boolean(tableLockEnabled) } : {}),
     ...(diningSessionMinutes !== undefined ? { diningSessionMinutes: Math.max(10, Math.min(240, Number(diningSessionMinutes) || 60)) } : {})
   };
@@ -1235,14 +1293,7 @@ app.post('/api/menu/seed-default', (req, res) => {
 });
 
 function distanceMeters(lat1, lon1, lat2, lon2) {
-  const R = 6371000;
-  const toRad = (v) => (v * Math.PI) / 180;
-  const dLat = toRad(lat2 - lat1);
-  const dLon = toRad(lon2 - lon1);
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return haversineMeters(lat1, lon1, lat2, lon2) ?? Infinity;
 }
 
 app.post('/api/orders', (req, res) => {
@@ -1250,6 +1301,7 @@ app.post('/api/orders', (req, res) => {
   if (!isSubscriptionActive(tenant.subscription)) {
     return res.status(403).json({ error: 'Restaurant subscription is paused or expired. Please contact ScanQ.' });
   }
+  const clientIp = String(req.headers['x-forwarded-for'] || req.ip || 'unknown').split(',')[0].trim();
   const {
     tableNumber,
     tableSig,
@@ -1260,11 +1312,22 @@ app.post('/api/orders', (req, res) => {
     customerLat,
     customerLng,
     customerAccuracy,
+    locationTimestamp,
     sessionToken,
+    deviceId = '',
     spiceLevel = 'medium',
     prepType = 'regular',
     cookingNotes = ''
-  } = req.body;
+  } = req.body || {};
+
+  // Per-IP & per-device sliding-window rate limit (max 6 order attempts per 60s)
+  const rlKey = `${tenant.slug}:${clientIp}:${String(deviceId || sessionToken || tableNumber || 'anon')}`;
+  if (!checkRateLimit(rlKey, 6, 60000)) {
+    return res.status(429).json({
+      error: 'Too many order requests from this device/IP. Please wait 60 seconds and try again.'
+    });
+  }
+
   if (!tableNumber || !Array.isArray(items) || items.length === 0) {
     return res.status(400).json({ error: 'Table number and items are required' });
   }
@@ -1277,77 +1340,77 @@ app.post('/api/orders', (req, res) => {
     return res.status(403).json({ error: 'This device was blocked by restaurant staff.' });
   }
 
-  // 1. Mandatory GPS Geofence Check
-  const gf = tenant.hotel.geoFence;
-  if (gf?.enabled) {
-    if (customerLat == null || customerLng == null) {
+  // 1. Strict Server-Side GPS Geofence Check (NEVER trust client insideZone/geoVerified flags!)
+  const gf = tenant.hotel.geoFence || {};
+  let geoCheckResult = {
+    ok: true,
+    distanceMeters: null,
+    accuracyMeters: customerAccuracy != null ? Math.round(Number(customerAccuracy)) : null,
+    suspicious: false,
+    suspiciousReason: ''
+  };
+  if (gf.enabled !== false) {
+    const check = validateGeoCheck({
+      restaurantLat: gf.lat,
+      restaurantLng: gf.lng,
+      radiusMeters: gf.radiusMeters || 100,
+      maxAccuracyMeters: gf.maxAccuracyMeters || 100,
+      customerLat,
+      customerLng,
+      accuracy: customerAccuracy,
+      locationTimestamp
+    });
+    if (!check.ok) {
+      recordOutsideAttempt(tenant, {
+        tableNumber,
+        guestName: tenant.tableSessions?.[Number(tableNumber)]?.guestName || 'Guest',
+        latitude: customerLat,
+        longitude: customerLng,
+        accuracy: customerAccuracy,
+        distanceMeters: check.distanceMeters ?? null,
+        allowedRadius: check.allowedRadius ?? (gf.radiusMeters || 100),
+        action: `Order Rejected (${check.code})`,
+        reason: check.error,
+        req
+      });
       return res.status(403).json({
-        gpsRequired: true,
-        error: 'Location permission required: please allow GPS location to place your order.'
+        outsideFence: Boolean(check.outsideFence),
+        gpsRequired: Boolean(check.gpsRequired) || check.code === 'RESTAURANT_LOCATION_NOT_SET',
+        code: check.code,
+        distanceMeters: check.distanceMeters ?? null,
+        allowedRadius: check.allowedRadius ?? (gf.radiusMeters || 100),
+        accuracyMeters: check.accuracyMeters ?? null,
+        error: check.error
       });
     }
-    if (gf.lat != null && gf.lng != null) {
-      const distMeters = Math.round(distanceMeters(Number(gf.lat), Number(gf.lng), Number(customerLat), Number(customerLng)));
-      const allowedRadius = Number(gf.radiusMeters) || 100;
-      if (distMeters > allowedRadius) {
-        recordOutsideAttempt(tenant, {
-          tableNumber,
-          guestName: tenant.tableSessions?.[Number(tableNumber)]?.guestName || 'Guest',
-          latitude: customerLat,
-          longitude: customerLng,
-          accuracy: customerAccuracy,
-          distanceMeters: distMeters,
-          allowedRadius,
-          action: 'Order Attempt',
-          req
-        });
-        return res.status(403).json({
-          outsideFence: true,
-          distanceMeters: distMeters,
-          allowedRadius,
-          error: `You are ${distMeters}m away from the restaurant (Allowed circle: ${allowedRadius}m). Dine-in orders are only accepted inside the restaurant!`
-        });
-      }
-    }
+    geoCheckResult = check;
   }
 
   tenant.tableSessions = tenant.tableSessions || {};
   let activeSession = pruneExpiredTableSession(tenant, Number(tableNumber));
 
-  // 2. Table Lock & Random Code Verification Check
-  if (tenant.hotel.tableLockEnabled !== false) {
-    if (!activeSession || activeSession.status !== 'occupied') {
-      return res.status(403).json({
-        tableLocked: true,
-        error: `Table #${tableNumber} is locked (settled or timer expired). Please scan Table QR again for approval.`
-      });
-    }
-    if (activeSession.token && sessionToken && String(activeSession.token).trim() !== String(sessionToken).trim()) {
-      return res.status(409).json({
-        error: `Table #${tableNumber} is currently locked to "${activeSession.guestName || 'Guest'}". Please verify with staff.`
-      });
-    }
-    if (!activeSession.codeVerified) {
-      return res.status(403).json({
-        requiresCodeVerification: true,
-        error: 'Please enter the 4-digit generated verification code first to place your order.'
-      });
-    }
-  } else {
-    if (!activeSession || activeSession.status !== 'occupied') {
-      return res.status(403).json({
-        requiresCodeVerification: true,
-        error: 'Please complete GPS check & enter the 4-digit verification code first.'
-      });
-    }
-    if (!activeSession.codeVerified) {
-      return res.status(403).json({
-        requiresCodeVerification: true,
-        error: 'Please enter the 4-digit generated verification code first to place your order.'
-      });
-    }
+  // 2. Unexpired Table Session Token & Code Verification Check (stops photographed QR reuse)
+  if (!activeSession || activeSession.status !== 'occupied') {
+    return res.status(403).json({
+      tableLocked: true,
+      error: `Table #${tableNumber} session expired or locked. Please scan the Table QR code again at the restaurant.`
+    });
+  }
+  if (!sessionToken || !activeSession.token || String(activeSession.token).trim() !== String(sessionToken).trim()) {
+    return res.status(403).json({
+      tableLocked: true,
+      error: `Invalid or expired table session for Table #${tableNumber}. Please scan the table QR code again.`
+    });
+  }
+  if (!activeSession.codeVerified) {
+    return res.status(403).json({
+      requiresCodeVerification: true,
+      error: 'Please enter the 4-digit generated verification code first to place your order.'
+    });
+  }
+  if (tenant.hotel.tableLockEnabled === false) {
     const tableHasActiveOrders = tenant.orders?.some(
-      (o) => o.tableNumber === Number(tableNumber) && o.paymentStatus !== 'paid' && o.orderStatus !== 'delivered'
+      (o) => o.tableNumber === Number(tableNumber) && o.paymentStatus !== 'paid' && o.orderStatus !== 'delivered' && o.adminApprovalStatus !== 'denied'
     );
     if (
       tableHasActiveOrders &&
@@ -1390,7 +1453,8 @@ app.post('/api/orders', (req, res) => {
     (o) =>
       o.tableNumber === Number(tableNumber) &&
       o.paymentStatus !== 'paid' &&
-      o.orderStatus !== 'delivered'
+      o.orderStatus !== 'delivered' &&
+      o.adminApprovalStatus !== 'denied'
   );
 
   if (activeOrder) {
@@ -1432,6 +1496,12 @@ app.post('/api/orders', (req, res) => {
     }
 
     activeOrder.updatedAt = new Date().toISOString();
+    activeOrder.distanceMeters = geoCheckResult.distanceMeters;
+    activeOrder.locationAccuracy = geoCheckResult.accuracyMeters;
+    activeOrder.locationTimestamp = locationTimestamp ? Number(locationTimestamp) : Date.now();
+    activeOrder.suspicious = Boolean(geoCheckResult.suspicious);
+    activeOrder.suspiciousReason = geoCheckResult.suspiciousReason || '';
+    if (geoCheckResult.suspicious) activeOrder.adminApprovalStatus = 'pending';
     // Rotate single-use session code while keeping active table occupancy
     const nextSessionCode = rotateTableSession(tenant, Number(tableNumber), false);
     saveStore();
@@ -1472,6 +1542,12 @@ app.post('/api/orders', (req, res) => {
     prepType,
     customerNote: fullNote,
     roundCount: 1,
+    distanceMeters: geoCheckResult.distanceMeters,
+    locationAccuracy: geoCheckResult.accuracyMeters,
+    locationTimestamp: locationTimestamp ? Number(locationTimestamp) : Date.now(),
+    suspicious: Boolean(geoCheckResult.suspicious),
+    suspiciousReason: geoCheckResult.suspiciousReason || '',
+    adminApprovalStatus: 'pending', // Must be approved by Admin before Kitchen Panel displays it
     createdAt: new Date().toISOString(),
     paidAt: null
   };
@@ -1486,6 +1562,36 @@ app.post('/api/orders', (req, res) => {
     nextSessionCode,
     sessionToken: tenant.tableSessions[Number(tableNumber)]?.token
   });
+});
+
+// Admin Incoming Order Approve / Deny (Kitchen shows only approved orders)
+app.post('/api/orders/:id/approve', (req, res) => {
+  const tenant = getTenant(req);
+  const order = tenant.orders.find((o) => o.id === req.params.id);
+  if (!order) return res.status(404).json({ error: 'Order not found' });
+
+  order.adminApprovalStatus = 'approved';
+  order.approvedAt = new Date().toISOString();
+  order.updatedAt = new Date().toISOString();
+  saveStore();
+  broadcast(tenant.slug, 'order_approved', order);
+  broadcast(tenant.slug, 'order_updated', order);
+  res.json(order);
+});
+
+app.post('/api/orders/:id/deny', (req, res) => {
+  const tenant = getTenant(req);
+  const order = tenant.orders.find((o) => o.id === req.params.id);
+  if (!order) return res.status(404).json({ error: 'Order not found' });
+
+  order.adminApprovalStatus = 'denied';
+  order.orderStatus = 'denied';
+  order.deniedAt = new Date().toISOString();
+  order.updatedAt = new Date().toISOString();
+  saveStore();
+  broadcast(tenant.slug, 'order_denied', order);
+  broadcast(tenant.slug, 'order_updated', order);
+  res.json(order);
 });
 
 app.patch('/api/orders/:id/status', (req, res) => {

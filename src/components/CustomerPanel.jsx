@@ -27,7 +27,8 @@ import {
   Sun,
   Moon
 } from 'lucide-react';
-import { playChime, notifyBrowser, calcDistanceMeters, speakHindiAlert, attachAudioUnlock, captureAccurateGPS, useTheme } from '../hooks/useScanQ';
+import { playChime, notifyBrowser, calcDistanceMeters, speakHindiAlert, attachAudioUnlock, captureStrictGPS, useTheme } from '../hooks/useScanQ';
+import { validateGeoCheck } from '../utils/geo';
 import { QRCodeSVG } from 'qrcode.react';
 
 function safeStorageGet(key, fallback = '') {
@@ -191,6 +192,15 @@ export default function CustomerPanel({
   const gfLat = state?.hotel?.geoFence?.lat ?? null;
   const gfLng = state?.hotel?.geoFence?.lng ?? null;
   const gfRadius = Number(state?.hotel?.geoFence?.radiusMeters) || 100;
+  const gfMaxAcc = Number(state?.hotel?.geoFence?.maxAccuracyMeters) || 100;
+
+  const deviceId = React.useMemo(() => {
+    const existing = safeStorageGet('scanq_device_id', '');
+    if (existing) return existing;
+    const generated = 'DEV-' + Math.random().toString(36).slice(2, 10).toUpperCase();
+    safeStorageSet('scanq_device_id', generated);
+    return generated;
+  }, []);
 
   const evaluatePosition = React.useCallback(
     (pos) => {
@@ -198,24 +208,51 @@ export default function CustomerPanel({
         coordsRef.current = {
           lat: pos.coords.latitude,
           lng: pos.coords.longitude,
-          accuracy: Math.round(pos.coords.accuracy || 25),
+          accuracy: Math.round(pos.coords.accuracy || 999),
+          timestamp: Number(pos.timestamp) || Date.now(),
           capturedAt: Date.now()
         };
       }
-      const allowed = gfRadius;
-      if (gfLat != null && gfLng != null && coordsRef.current) {
-        const dist = Math.round(
-          calcDistanceMeters(gfLat, gfLng, coordsRef.current.lat, coordsRef.current.lng)
-        );
-        if (dist > allowed) {
+      if (!state?.hotel) return;
+      if (!gfEnabled) {
+        setGeoCheck({ status: 'ok', message: '', subMessage: '', distance: null, allowed: gfRadius, zone: 'green' });
+        return;
+      }
+      if (!coordsRef.current) return;
+
+      const geoRes = validateGeoCheck({
+        restaurantLat: gfLat,
+        restaurantLng: gfLng,
+        radiusMeters: gfRadius,
+        maxAccuracyMeters: gfMaxAcc,
+        customerLat: coordsRef.current.lat,
+        customerLng: coordsRef.current.lng,
+        accuracy: coordsRef.current.accuracy,
+        locationTimestamp: coordsRef.current.timestamp
+      });
+
+      if (!geoRes.ok) {
+        if (geoRes.code === 'RESTAURANT_LOCATION_NOT_SET') {
+          setGeoCheck({
+            status: 'unconfigured',
+            distance: null,
+            allowed: gfRadius,
+            zone: 'out',
+            message: geoRes.error
+          });
+          return;
+        }
+        if (geoRes.code === 'OUTSIDE_GEOFENCE') {
           setGeoCheck((prev) => {
-            if (prev.status === 'blocked' && prev.distance === dist && prev.allowed === allowed) return prev;
+            if (prev.status === 'blocked' && prev.distance === geoRes.distanceMeters && prev.allowed === geoRes.allowedRadius) {
+              return prev;
+            }
             return {
               status: 'blocked',
-              distance: dist,
-              allowed,
+              distance: geoRes.distanceMeters,
+              allowed: geoRes.allowedRadius,
               zone: 'out',
-              message: `You are ${dist}m away from the restaurant (Allowed circle: ${allowed}m). Dine-in orders only work inside the restaurant boundary.`
+              message: `You are not at the restaurant. Ordering is only available inside the restaurant. (${geoRes.distanceMeters}m away; allowed: ${geoRes.allowedRadius}m)`
             };
           });
           if (!outsideLoggedRef.current && logOutsideAttempt) {
@@ -226,40 +263,55 @@ export default function CustomerPanel({
               latitude: coordsRef.current.lat,
               longitude: coordsRef.current.lng,
               accuracy: coordsRef.current.accuracy,
-              distanceMeters: dist,
+              distanceMeters: geoRes.distanceMeters,
               action: 'QR Scan'
             }).catch(() => {});
           }
           return;
         }
-        outsideLoggedRef.current = false;
-        const zone = dist <= allowed * 0.5 ? 'green' : dist <= allowed * 0.8 ? 'yellow' : 'red';
-        setGeoCheck((prev) => {
-          if (
-            prev.status === 'ok' &&
-            prev.zone === zone &&
-            prev.allowed === allowed &&
-            prev.distance !== null &&
-            Math.abs(prev.distance - dist) < 3
-          ) {
-            return prev;
-          }
-          return { status: 'ok', message: '', subMessage: '', distance: dist, allowed, zone };
+        setGeoCheck({
+          status: 'timeout',
+          distance: null,
+          allowed: gfRadius,
+          zone: 'out',
+          message: geoRes.error
         });
-      } else {
-        setGeoCheck((prev) =>
-          prev.status === 'ok' && prev.distance === null
-            ? prev
-            : { status: 'ok', message: '', subMessage: '', distance: null, allowed, zone: 'green' }
-        );
+        return;
       }
+
+      outsideLoggedRef.current = false;
+      const dist = geoRes.distanceMeters;
+      const zone = dist <= gfRadius * 0.5 ? 'green' : dist <= gfRadius * 0.8 ? 'yellow' : 'red';
+      setGeoCheck((prev) => {
+        if (
+          prev.status === 'ok' &&
+          prev.zone === zone &&
+          prev.allowed === gfRadius &&
+          prev.distance !== null &&
+          Math.abs(prev.distance - dist) < 3
+        ) {
+          return prev;
+        }
+        return { status: 'ok', message: '', subMessage: '', distance: dist, allowed: gfRadius, zone };
+      });
     },
-    [tableNumber, gfLat, gfLng, gfRadius, logOutsideAttempt]
+    [state?.hotel, tableNumber, gfEnabled, gfLat, gfLng, gfRadius, gfMaxAcc, logOutsideAttempt]
   );
 
   const checkGeoFence = React.useCallback(() => {
+    if (!state?.hotel) return;
     if (!gfEnabled) {
       setGeoCheck({ status: 'ok', message: '', subMessage: '', distance: null, zone: 'green', allowed: gfRadius });
+      return;
+    }
+    if (gfLat == null || gfLng == null) {
+      setGeoCheck({
+        status: 'unconfigured',
+        distance: null,
+        allowed: gfRadius,
+        zone: 'out',
+        message: 'Restaurant GPS location is not pinned yet. Ask restaurant staff to set location in Admin Settings.'
+      });
       return;
     }
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
@@ -278,7 +330,7 @@ export default function CustomerPanel({
         ? prev
         : {
             status: 'checking',
-            message: 'Checking your GPS location...',
+            message: 'Verifying live high-accuracy GPS location...',
             subMessage: 'Please tap "Allow" if your browser asks for Location Permission 📍',
             distance: null,
             zone: 'green',
@@ -286,38 +338,33 @@ export default function CustomerPanel({
           }
     );
 
-    captureAccurateGPS(2500, (partialFix) => {
-      evaluatePosition({
-        coords: { latitude: partialFix.lat, longitude: partialFix.lng, accuracy: partialFix.accuracy }
-      });
-    })
+    captureStrictGPS({ timeoutMs: 10000, maxAccuracyMeters: gfMaxAcc })
       .then((fix) => {
-        evaluatePosition({ coords: { latitude: fix.lat, longitude: fix.lng, accuracy: fix.accuracy } });
+        evaluatePosition({
+          coords: { latitude: fix.lat, longitude: fix.lng, accuracy: fix.accuracy },
+          timestamp: fix.timestamp
+        });
       })
       .catch((err) => {
-        const msg = String(err?.message || '').toLowerCase();
-        if (msg.includes('denied') || msg.includes('permission')) {
+        if (err?.code === 'PERMISSION_DENIED' || String(err?.message || '').toLowerCase().includes('denied')) {
           setGeoCheck({
             status: 'permission_denied',
             distance: null,
             allowed: gfRadius,
             zone: 'out',
-            message: 'Location permission was denied. Please allow GPS Location in your browser to view the menu and order.'
+            message: 'Location permission was denied. Please allow Precise GPS Location in your browser to order.'
           });
-        } else if (gfLat == null || gfLng == null) {
-          // If restaurant hasn't pinned map coordinates yet, don't trap indoor users on timeout
-          setGeoCheck({ status: 'ok', message: '', subMessage: '', distance: null, allowed: gfRadius, zone: 'green' });
         } else {
           setGeoCheck({
             status: 'timeout',
             distance: null,
             allowed: gfRadius,
             zone: 'out',
-            message: 'Could not get GPS fix indoors. Please turn ON Device Location (GPS) and tap Retry.'
+            message: err?.message || 'Could not get accurate GPS fix. Please enable Precise Location and tap Retry.'
           });
         }
       });
-  }, [gfEnabled, gfLat, gfLng, gfRadius, evaluatePosition]);
+  }, [state?.hotel, gfEnabled, gfLat, gfLng, gfRadius, gfMaxAcc, evaluatePosition]);
 
   React.useEffect(() => {
     checkGeoFence();
@@ -326,11 +373,21 @@ export default function CustomerPanel({
     }
     const watchId = navigator.geolocation.watchPosition(
       (pos) => evaluatePosition(pos),
-      () => {},
-      { enableHighAccuracy: true, maximumAge: 5000, timeout: 25000 }
+      (err) => {
+        if (err?.code === 1) {
+          setGeoCheck({
+            status: 'permission_denied',
+            distance: null,
+            allowed: gfRadius,
+            zone: 'out',
+            message: 'Location permission was denied. Please allow Precise GPS Location to continue.'
+          });
+        }
+      },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
     );
     return () => navigator.geolocation.clearWatch(watchId);
-  }, [gfEnabled, checkGeoFence, evaluatePosition]);
+  }, [gfEnabled, gfRadius, checkGeoFence, evaluatePosition]);
 
   const requestAccessNow = React.useCallback(
     async (forceNew = false, customName = null) => {
@@ -349,6 +406,8 @@ export default function CustomerPanel({
           latitude: coordsRef.current?.lat ?? null,
           longitude: coordsRef.current?.lng ?? null,
           accuracy: coordsRef.current?.accuracy ?? null,
+          locationTimestamp: coordsRef.current?.timestamp ?? Date.now(),
+          deviceId,
           existingToken: forceNew ? undefined : sessionToken || undefined
         });
         if (res?.sessionToken) {
@@ -593,22 +652,20 @@ export default function CustomerPanel({
       let lat = coordsRef.current?.lat ?? null;
       let lng = coordsRef.current?.lng ?? null;
       let accuracy = coordsRef.current?.accuracy ?? null;
+      let locationTimestamp = coordsRef.current?.timestamp ?? null;
 
       const isFreshCachedFix =
         coordsRef.current?.lat != null &&
-        coordsRef.current?.capturedAt &&
-        Date.now() - coordsRef.current.capturedAt < 180000;
+        coordsRef.current?.timestamp &&
+        Date.now() - coordsRef.current.timestamp < 45000;
 
-      if (!isFreshCachedFix && gfEnabled && typeof navigator !== 'undefined' && navigator.geolocation) {
-        try {
-          const fix = await captureAccurateGPS(2200);
-          lat = fix.lat;
-          lng = fix.lng;
-          accuracy = fix.accuracy;
-          coordsRef.current = { lat, lng, accuracy, capturedAt: Date.now() };
-        } catch {
-          // Keep existing verified fix if fresh watch timed out briefly indoors
-        }
+      if (!isFreshCachedFix && gfEnabled) {
+        const fix = await captureStrictGPS({ timeoutMs: 8000, maxAccuracyMeters: gfMaxAcc });
+        lat = fix.lat;
+        lng = fix.lng;
+        accuracy = fix.accuracy;
+        locationTimestamp = fix.timestamp;
+        coordsRef.current = { lat, lng, accuracy, timestamp: fix.timestamp, capturedAt: Date.now() };
       }
 
       const res = await confirmGpsAndCode({
@@ -616,7 +673,8 @@ export default function CustomerPanel({
         sessionToken: activeToken,
         latitude: lat,
         longitude: lng,
-        accuracy
+        accuracy,
+        locationTimestamp: locationTimestamp ?? Date.now()
       });
       if (res?.distanceMeters != null) {
         setGeoCheck((g) => ({ ...g, distance: res.distanceMeters }));
@@ -758,20 +816,50 @@ export default function CustomerPanel({
   const handlePlaceOrder = async () => {
     if (cartItems.length === 0 || submitting) return;
     setSubmitting(true);
+    setCartError('');
     try {
-      let customerLat = coordsRef.current?.lat ?? null;
-      let customerLng = coordsRef.current?.lng ?? null;
-      let customerAccuracy = coordsRef.current?.accuracy ?? null;
+      let customerLat = null;
+      let customerLng = null;
+      let customerAccuracy = null;
+      let locationTimestamp = Date.now();
 
-      if (hotel.geoFence?.enabled !== false && (customerLat == null || customerLng == null)) {
-        try {
-          const fix = await captureAccurateGPS(3500);
-          coordsRef.current = { lat: fix.lat, lng: fix.lng, accuracy: fix.accuracy };
-          customerLat = fix.lat;
-          customerLng = fix.lng;
-          customerAccuracy = fix.accuracy;
-        } catch {
-          throw new Error('Location permission required: please allow GPS location to place your order.');
+      if (gfEnabled) {
+        // STEP 3: Always re-verify fresh High-Accuracy GPS at the exact moment "Place Order" is tapped
+        const fix = await captureStrictGPS({ timeoutMs: 10000, maxAccuracyMeters: gfMaxAcc });
+        customerLat = fix.lat;
+        customerLng = fix.lng;
+        customerAccuracy = fix.accuracy;
+        locationTimestamp = fix.timestamp || Date.now();
+        coordsRef.current = {
+          lat: fix.lat,
+          lng: fix.lng,
+          accuracy: fix.accuracy,
+          timestamp: locationTimestamp,
+          capturedAt: Date.now()
+        };
+
+        const localGeo = validateGeoCheck({
+          restaurantLat: gfLat,
+          restaurantLng: gfLng,
+          radiusMeters: gfRadius,
+          maxAccuracyMeters: gfMaxAcc,
+          customerLat,
+          customerLng,
+          accuracy: customerAccuracy,
+          locationTimestamp
+        });
+        if (!localGeo.ok) {
+          if (localGeo.outsideFence) {
+            setCartOpen(false);
+            setGeoCheck({
+              status: 'blocked',
+              distance: localGeo.distanceMeters,
+              allowed: localGeo.allowedRadius,
+              zone: 'out',
+              message: localGeo.error
+            });
+          }
+          throw new Error(localGeo.error);
         }
       }
 
@@ -806,6 +894,8 @@ export default function CustomerPanel({
         customerLat,
         customerLng,
         customerAccuracy,
+        locationTimestamp,
+        deviceId,
         sessionToken: sessionToken || safeStorageGet(`resto_session_${slug}_${tableNumber}`, undefined)
       });
 
@@ -1009,8 +1099,8 @@ export default function CustomerPanel({
         <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-orange-500/20 text-3xl">📡</div>
         <h1 className="mt-4 text-xl font-extrabold text-white">GPS Signal Required</h1>
         <p className="mt-1 text-sm font-bold text-slate-300">{hotel.name} • Table #{tableNumber}</p>
-        <p className="mt-3 text-xs text-slate-400">
-          Please turn ON your phone&apos;s Location / GPS and tap Retry below to open the menu.
+        <p className="mt-3 text-xs text-slate-300 leading-relaxed max-w-xs">
+          {geoCheck.message || "Please turn ON your phone's Precise Location / GPS and tap Retry below to open the menu."}
         </p>
         <button
           onClick={checkGeoFence}
@@ -1022,18 +1112,37 @@ export default function CustomerPanel({
     );
   }
 
+  if (geoCheck.status === 'unconfigured') {
+    return (
+      <div className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center bg-[#141414] px-6 text-center text-white">
+        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-amber-500/20 text-3xl">📍</div>
+        <h1 className="mt-4 text-xl font-extrabold text-amber-400">Restaurant Location Not Set</h1>
+        <p className="mt-1 text-sm font-bold text-white">{hotel.name} • Table #{tableNumber}</p>
+        <p className="mt-3 text-xs text-slate-300 leading-relaxed">{geoCheck.message}</p>
+        <button
+          onClick={checkGeoFence}
+          className="mt-6 rounded-full bg-orange-500 px-6 py-2.5 text-xs font-extrabold text-white hover:bg-orange-600"
+        >
+          Recheck GPS Boundary 🔄
+        </button>
+      </div>
+    );
+  }
+
   if (geoCheck.status === 'blocked') {
     return (
       <div className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center bg-[#141414] px-6 text-center text-white">
         <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-red-500/20 text-3xl">🚫</div>
-        <h1 className="mt-4 text-2xl font-extrabold text-red-400">Outside Restaurant Area</h1>
+        <h1 className="mt-4 text-2xl font-extrabold text-red-400">Outside Restaurant Boundary</h1>
         <p className="mt-1 text-sm font-bold text-white">{hotel.name} • Table #{tableNumber}</p>
         <p className="mt-2 rounded-full bg-red-500/20 px-4 py-1 text-xs font-bold text-red-300">
-          Blocked • You are {geoCheck.distance}m away (Max: {geoCheck.allowed}m)
+          Blocked • You are {geoCheck.distance}m away (Allowed: {geoCheck.allowed}m)
         </p>
-        <p className="mt-3 text-xs text-slate-300 leading-relaxed">{geoCheck.message}</p>
+        <p className="mt-3 text-xs font-bold text-slate-200 leading-relaxed">
+          You are not at the restaurant. Ordering is only available inside the restaurant.
+        </p>
         <p className="mt-2 text-[11px] text-amber-300/90">
-          ℹ️ Your attempt coordinates, date &amp; time have been logged for restaurant security.
+          ℹ️ Your attempt coordinates, accuracy, date &amp; time have been logged for restaurant security.
         </p>
         <button
           onClick={checkGeoFence}
@@ -1621,6 +1730,18 @@ export default function CustomerPanel({
                       {isPaid ? '🟢 Paid' : '🔴 Due'}
                     </span>
                   </div>
+
+                  {/* Admin Approval Badge */}
+                  {order.adminApprovalStatus === 'pending' && (
+                    <div className="mt-3 flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300">
+                      ⏳ Waiting for Admin Counter Approval before reaching Kitchen...
+                    </div>
+                  )}
+                  {order.adminApprovalStatus === 'denied' && (
+                    <div className="mt-3 flex items-center gap-2 rounded-xl border border-red-300 bg-red-50 px-3 py-2 text-xs font-bold text-red-800 dark:border-red-500/30 dark:bg-red-500/15 dark:text-red-300">
+                      🚫 Order Denied by Counter Admin. Please contact staff.
+                    </div>
+                  )}
 
                   {/* ETA Highlight */}
                   {order.etaMinutes && order.orderStatus !== 'delivered' && (

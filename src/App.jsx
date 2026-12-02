@@ -129,6 +129,8 @@ export default function App() {
         verifyPin={scanq.verifyPin}
         confirmPayment={scanq.confirmPayment}
         confirmTablePayments={scanq.confirmTablePayments}
+        approveOrder={scanq.approveOrder}
+        denyOrder={scanq.denyOrder}
         resolveServiceRequest={scanq.resolveServiceRequest}
         deleteOrder={scanq.deleteOrder}
         restoreOrder={scanq.restoreOrder}

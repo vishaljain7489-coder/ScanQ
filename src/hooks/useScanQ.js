@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
+import { haversineMeters } from '../utils/geo';
 
 let sharedAudioCtx = null;
 
@@ -105,35 +106,28 @@ export async function playChime(type = 'order') {
 }
 
 export function calcDistanceMeters(lat1, lon1, lat2, lon2) {
-  const R = 6371000;
-  const toRad = (v) => (v * Math.PI) / 180;
-  const dLat = toRad(Number(lat2) - Number(lat1));
-  const dLon = toRad(Number(lon2) - Number(lon1));
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos(toRad(Number(lat1))) *
-      Math.cos(toRad(Number(lat2))) *
-      Math.sin(dLon / 2) *
-      Math.sin(dLon / 2);
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  const dist = haversineMeters(lat1, lon1, lat2, lon2);
+  return dist === null ? Infinity : dist;
 }
 
-export function captureAccurateGPS(durationMs = 5000, onProgress = null) {
+export function captureStrictGPS({ timeoutMs = 10000, maxAccuracyMeters = 100 } = {}) {
   return new Promise((resolve, reject) => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      return reject(new Error('GPS not supported on this device.'));
+      const e = new Error('GPS not supported on this device.');
+      e.code = 'GPS_UNSUPPORTED';
+      return reject(e);
     }
 
     let settled = false;
     let watchId = null;
-    let coarseFix = null;
     let bestFix = null;
     let timer = null;
-    const samples = [];
 
     const cleanup = () => {
       if (watchId !== null) {
-        navigator.geolocation.clearWatch(watchId);
+        try {
+          navigator.geolocation.clearWatch(watchId);
+        } catch {}
         watchId = null;
       }
       if (timer !== null) {
@@ -149,83 +143,74 @@ export function captureAccurateGPS(durationMs = 5000, onProgress = null) {
       resolve(fix);
     };
 
-    const fail = (msg) => {
+    const fail = (msg, code = 'GPS_FAILED') => {
       if (settled) return;
       settled = true;
       cleanup();
-      reject(new Error(msg));
+      const e = new Error(msg);
+      e.code = code;
+      reject(e);
     };
 
-    // 1. Immediate Fast Coarse / Network / Cached Position
+    const evaluateFix = (pos) => {
+      if (settled || !pos?.coords) return;
+      const acc = Math.round(pos.coords.accuracy || 999);
+      const fix = {
+        lat: pos.coords.latitude,
+        lng: pos.coords.longitude,
+        accuracy: acc,
+        timestamp: Number(pos.timestamp) || Date.now()
+      };
+      if (!bestFix || fix.accuracy < bestFix.accuracy) {
+        bestFix = fix;
+      }
+      if (acc <= maxAccuracyMeters) {
+        succeed(fix);
+      }
+    };
+
     try {
       navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          if (settled) return;
-          const fix = {
-            lat: pos.coords.latitude,
-            lng: pos.coords.longitude,
-            accuracy: Math.round(pos.coords.accuracy || 35)
-          };
-          coarseFix = fix;
-          if (onProgress) onProgress(fix);
-          if (fix.accuracy <= 35) {
-            succeed(fix);
-          }
-        },
+        evaluateFix,
         (err) => {
-          if (err.code === 1) {
-            fail('Location permission denied. Please allow Location in browser settings.');
+          if (err?.code === 1) {
+            fail('Location permission denied. Please allow High-Accuracy GPS Location in browser settings.', 'PERMISSION_DENIED');
           }
         },
-        { enableHighAccuracy: false, maximumAge: 120000, timeout: 10000 }
+        { enableHighAccuracy: true, maximumAge: 0, timeout: timeoutMs }
       );
-    } catch {
-      // ignore
-    }
+    } catch {}
 
-    // 2. High-Accuracy Satellite Watch
     try {
       watchId = navigator.geolocation.watchPosition(
-        (pos) => {
-          if (settled) return;
-          const acc = Math.round(pos.coords.accuracy || 25);
-          const fix = {
-            lat: pos.coords.latitude,
-            lng: pos.coords.longitude,
-            accuracy: acc
-          };
-          samples.push(fix);
-          if (!bestFix || fix.accuracy < bestFix.accuracy) {
-            bestFix = fix;
-            if (onProgress) onProgress(fix);
-          }
-          if (acc <= 35 || samples.length >= 2) {
-            succeed(bestFix || fix);
-          }
-        },
+        evaluateFix,
         (err) => {
-          if (err.code === 1) {
-            fail('Location permission denied. Please allow Location in browser settings.');
+          if (err?.code === 1) {
+            fail('Location permission denied. Please allow High-Accuracy GPS Location in browser settings.', 'PERMISSION_DENIED');
           }
         },
-        { enableHighAccuracy: true, maximumAge: 10000, timeout: 12000 }
+        { enableHighAccuracy: true, maximumAge: 0, timeout: timeoutMs }
       );
-    } catch {
-      // ignore
-    }
+    } catch {}
 
-    // 3. Graceful Settle Timer (Resolves fast indoors if any fix was captured)
     timer = setTimeout(() => {
       if (settled) return;
-      if (bestFix) {
+      if (bestFix && bestFix.accuracy <= maxAccuracyMeters) {
         succeed(bestFix);
-      } else if (coarseFix) {
-        succeed(coarseFix);
+      } else if (bestFix) {
+        fail(
+          `GPS accuracy (±${bestFix.accuracy}m) is weaker than ${maxAccuracyMeters}m limit. Move near a window or enable Precise Location and tap Retry.`,
+          'POOR_ACCURACY'
+        );
       } else {
-        fail('Could not acquire GPS lock. Please ensure Device Location (GPS) is turned ON and tap Allow.');
+        fail('Could not get live GPS location. Please turn ON Device Location (High Accuracy) and tap Retry.', 'TIMEOUT');
       }
-    }, Math.max(1500, durationMs));
+    }, Math.max(3000, timeoutMs));
   });
+}
+
+export function captureAccurateGPS(durationMs = 8000) {
+  return captureStrictGPS({ timeoutMs: durationMs, maxAccuracyMeters: 100 });
 }
 
 export function notifyBrowser(title, body) {
@@ -440,7 +425,7 @@ export function useScanQ(onEventCallback, slug = 'royal-spice') {
       notifyNewActivity(freshState);
 
       const orderSig = (freshState.orders || [])
-        .map((o) => `${o.id}:${o.orderStatus}:${o.etaMinutes ?? ''}:${o.paymentStatus}:${o.roundCount || 1}:${o.total}`)
+        .map((o) => `${o.id}:${o.orderStatus}:${o.adminApprovalStatus || 'approved'}:${o.etaMinutes ?? ''}:${o.paymentStatus}:${o.roundCount || 1}:${o.total}`)
         .join('|');
       const expSig = (freshState.expenses || [])
         .map((e) => `${e.id}:${e.amount}:${e.mode}`)
@@ -603,6 +588,26 @@ export function useScanQ(onEventCallback, slug = 'royal-spice') {
         return { ...prev, orders: updated };
       });
       return api(`/api/orders/${id}/status`, 'PATCH', { orderStatus, etaMinutes });
+    },
+    approveOrder: async (id) => {
+      setState((prev) => {
+        if (!prev?.orders) return prev;
+        return {
+          ...prev,
+          orders: prev.orders.map((o) => (o.id === id ? { ...o, adminApprovalStatus: 'approved' } : o))
+        };
+      });
+      return api(`/api/orders/${id}/approve`, 'POST');
+    },
+    denyOrder: async (id) => {
+      setState((prev) => {
+        if (!prev?.orders) return prev;
+        return {
+          ...prev,
+          orders: prev.orders.map((o) => (o.id === id ? { ...o, adminApprovalStatus: 'denied', orderStatus: 'denied' } : o))
+        };
+      });
+      return api(`/api/orders/${id}/deny`, 'POST');
     },
     confirmPayment: async (id) => {
       const nowIso = new Date().toISOString();

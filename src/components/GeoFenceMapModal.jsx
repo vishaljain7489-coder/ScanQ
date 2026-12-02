@@ -2,7 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { X, Navigation, Check, MapPin, Shield, Layers, ZoomIn, ZoomOut } from 'lucide-react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { captureAccurateGPS } from '../hooks/useScanQ';
+import { captureStrictGPS } from '../hooks/useScanQ';
+import { clampRadiusMeters, MIN_RADIUS_METERS, MAX_RADIUS_METERS } from '../utils/geo';
 
 export default function GeoFenceMapModal({
   isOpen,
@@ -18,9 +19,9 @@ export default function GeoFenceMapModal({
   const markerRef = useRef(null);
   const circleRef = useRef(null);
 
-  const [lat, setLat] = useState(() => initialLat || 26.9124);
-  const [lng, setLng] = useState(() => initialLng || 75.7873);
-  const [radius, setRadius] = useState(() => initialRadius || 100);
+  const [lat, setLat] = useState(() => (initialLat != null ? Number(initialLat) : 26.9124));
+  const [lng, setLng] = useState(() => (initialLng != null ? Number(initialLng) : 75.7873));
+  const [radius, setRadius] = useState(() => clampRadiusMeters(initialRadius, 100));
   const [locating, setLocating] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
 
@@ -154,21 +155,21 @@ export default function GeoFenceMapModal({
     };
   }, []);
 
-  // Update circle radius in real time as slider/preset changes
+  // Update circle radius in real time as slider/preset changes (30-500m range)
   const handleRadiusChange = (newRadius) => {
-    const val = Math.max(5, Math.min(2000, Number(newRadius) || 35));
+    const val = clampRadiusMeters(newRadius, 100);
     setRadius(val);
     if (circleRef.current) {
       circleRef.current.setRadius(val);
     }
   };
 
-  // Locate Me using robust GPS
+  // Locate Me using strict High-Accuracy GPS
   const handleLocateMe = async (showStatus = true) => {
     setLocating(true);
-    if (showStatus) setStatusMsg('📡 Getting current device location...');
+    if (showStatus) setStatusMsg('📡 Getting current live high-accuracy GPS...');
     try {
-      const fix = await captureAccurateGPS(4000);
+      const fix = await captureStrictGPS({ timeoutMs: 10000, maxAccuracyMeters: 250 });
       const newLat = Number(fix.lat.toFixed(6));
       const newLng = Number(fix.lng.toFixed(6));
       setLat(newLat);
@@ -193,10 +194,12 @@ export default function GeoFenceMapModal({
   };
 
   const handleSave = () => {
+    const cleanRadius = clampRadiusMeters(radius, 100);
     onSave({
       lat: Number(lat),
       lng: Number(lng),
-      radiusMeters: Number(radius)
+      radiusMeters: cleanRadius,
+      updatedAt: new Date().toISOString()
     });
     onClose();
   };
@@ -281,8 +284,8 @@ export default function GeoFenceMapModal({
             </div>
             <input
               type="range"
-              min="15"
-              max="500"
+              min={MIN_RADIUS_METERS}
+              max={MAX_RADIUS_METERS}
               step="5"
               value={radius}
               onChange={(e) => handleRadiusChange(e.target.value)}

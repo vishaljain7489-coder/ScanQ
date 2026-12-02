@@ -86,8 +86,10 @@ export default function KitchenPanel({
     };
   }, [soundOn]);
 
-  // Repeat alert chime every 20s while there are unacknowledged 'placed' orders
-  const pendingOrdersCount = (state?.orders || []).filter((o) => o.orderStatus === 'placed').length;
+  // Repeat alert chime every 20s only for Admin-approved unacknowledged 'placed' orders
+  const pendingOrdersCount = (state?.orders || []).filter(
+    (o) => o.orderStatus === 'placed' && o.adminApprovalStatus === 'approved'
+  ).length;
   React.useEffect(() => {
     if (!unlocked || !soundOn || pendingOrdersCount === 0) return;
     const reminder = setInterval(() => {
@@ -101,11 +103,11 @@ export default function KitchenPanel({
     lastHandledEventRef.current = lastEvent._uid;
     if (!soundOn) return;
     if (
-      lastEvent.type === 'order_created' ||
+      lastEvent.type === 'order_approved' ||
       lastEvent.type === 'service_request' ||
-      (lastEvent.type === 'order_updated' && lastEvent.payload?.isAddOn)
+      (lastEvent.type === 'order_updated' && lastEvent.payload?.isAddOn && lastEvent.payload?.adminApprovalStatus === 'approved')
     ) {
-      speakHindiAlert(lastEvent.type, lastEvent.payload);
+      speakHindiAlert(lastEvent.type === 'order_approved' ? 'order_created' : lastEvent.type, lastEvent.payload);
     }
   }, [lastEvent, soundOn]);
 
@@ -167,7 +169,8 @@ export default function KitchenPanel({
     );
   }
 
-  const allOrders = state?.orders || [];
+  // Kitchen Panel shows ONLY Admin-approved orders
+  const allOrders = (state?.orders || []).filter((o) => o.adminApprovalStatus === 'approved');
   const pendingCount = allOrders.filter((o) => o.orderStatus === 'placed').length;
   const activeCount = allOrders.filter((o) => o.orderStatus !== 'delivered').length;
   const completedCount = allOrders.filter((o) => o.orderStatus === 'delivered').length;

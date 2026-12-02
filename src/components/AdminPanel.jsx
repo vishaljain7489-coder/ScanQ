@@ -38,6 +38,8 @@ export default function AdminPanel({
   verifyPin,
   confirmPayment,
   confirmTablePayments,
+  approveOrder,
+  denyOrder,
   resolveServiceRequest,
   deleteOrder,
   restoreOrder,
@@ -316,6 +318,7 @@ export default function AdminPanel({
     const todayStr = new Date().toDateString();
 
     for (const o of orders) {
+      if (o.adminApprovalStatus === 'denied' || o.orderStatus === 'denied') continue;
       if (o.paymentStatus === 'paid') {
         paidAmount += o.total;
         paidOrdersCount += 1;
@@ -376,10 +379,15 @@ export default function AdminPanel({
     [orders]
   );
 
+  const pendingIncomingOrders = useMemo(
+    () => orders.filter((o) => o.adminApprovalStatus === 'pending' && o.orderStatus !== 'denied'),
+    [orders]
+  );
+
   const tableSummaries = useMemo(() => {
     return Array.from({ length: hotel.totalTables || 10 }, (_, idx) => {
       const tableNum = idx + 1;
-      const tOrders = orders.filter((o) => o.tableNumber === tableNum);
+      const tOrders = orders.filter((o) => o.tableNumber === tableNum && o.adminApprovalStatus !== 'denied' && o.orderStatus !== 'denied');
       const pendingOrders = tOrders.filter((o) => o.paymentStatus !== 'paid');
       const paidOrders = tOrders.filter((o) => o.paymentStatus === 'paid');
       const pendingTotal = pendingOrders.reduce((s, o) => s + o.total, 0);
@@ -577,6 +585,73 @@ export default function AdminPanel({
                 Dismiss
               </button>
             </div>
+          </div>
+        )}
+
+        {/* Sticky Incoming Orders Approval Queue (shows Distance, Accuracy & Suspicious Badge; Kitchen shows only Approved) */}
+        {pendingIncomingOrders.length > 0 && (
+          <div className="no-print mb-4 space-y-2">
+            {pendingIncomingOrders.map((ord) => (
+              <div
+                key={`ord-app-${ord.id}`}
+                className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 p-3.5 shadow-md ${
+                  ord.suspicious
+                    ? 'border-red-500/70 bg-red-50 dark:border-red-500/60 dark:bg-red-500/15'
+                    : 'border-orange-400/70 bg-orange-50 dark:border-orange-500/50 dark:bg-orange-500/15'
+                }`}
+              >
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="rounded-lg bg-[#141414] px-2.5 py-0.5 text-xs font-black text-white dark:bg-orange-500">
+                      Table #{ord.tableNumber} • {ord.id}
+                    </span>
+                    {ord.suspicious && (
+                      <span
+                        title={ord.suspiciousReason || 'Near geofence boundary or poor GPS accuracy'}
+                        className="rounded-full bg-red-600 px-2.5 py-0.5 text-[10px] font-black text-white animate-pulse"
+                      >
+                        ⚠️ SUSPICIOUS
+                      </span>
+                    )}
+                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-extrabold text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300">
+                      📍 {ord.distanceMeters != null ? `${ord.distanceMeters}m away` : 'GPS Checked'}
+                      {ord.locationAccuracy != null ? ` • 🎯 ±${ord.locationAccuracy}m` : ''}
+                    </span>
+                  </div>
+                  <p className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                    {(ord.items || []).map((i) => `${i.qty}× ${i.name}`).join(', ')} ({hotel.currency}{ord.total})
+                  </p>
+                  <p className="text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+                    ⏰ {new Date(ord.createdAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    {ord.suspiciousReason ? ` • ⚠️ ${ord.suspiciousReason}` : ''}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!approveOrder) return;
+                      await approveOrder(ord.id);
+                      showNotice('Order Approved ✅', `Order ${ord.id} sent to Kitchen Display!`);
+                    }}
+                    className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-500 active:scale-95 transition"
+                  >
+                    ✅ Approve → Kitchen
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!denyOrder) return;
+                      await denyOrder(ord.id);
+                      showNotice('Order Denied 🚫', `Order ${ord.id} blocked from Kitchen.`);
+                    }}
+                    className="rounded-xl bg-red-600 px-3.5 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-red-500 active:scale-95 transition"
+                  >
+                    🚫 Deny
+                  </button>
+                </div>
+              </div>
+            ))}
           </div>
         )}
 
@@ -1399,7 +1474,13 @@ export default function AdminPanel({
                         </div>
                         <p className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                           📅 {att.dateIST} • ⏰ {att.timeIST} • 📱 {att.deviceLabel || 'Mobile'}
+                          {att.accuracy != null ? ` • 🎯 ±${att.accuracy}m` : ''}
                         </p>
+                        {att.reason && (
+                          <p className="text-[10px] font-bold text-red-700 dark:text-red-300">
+                            ⚠️ {att.reason}
+                          </p>
+                        )}
                         <p className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
                           Lat/Lng: {att.latitude}, {att.longitude} {att.ip ? `• IP: ${att.ip}` : ''}
                         </p>
@@ -1603,7 +1684,12 @@ export default function AdminPanel({
                     <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-2.5 text-[11px] font-extrabold text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300">
                       🟢 MAP CIRCLE ACTIVE: Orders beyond {(hotelForm || hotel).geoFence?.radiusMeters || 100}m are BLOCKED &amp; Tracked.
                       <div className="mt-0.5 text-[10px] font-mono font-medium text-emerald-700 dark:text-emerald-200/80">
-                        Center: {Number((hotelForm || hotel).geoFence.lat).toFixed(5)}, {Number((hotelForm || hotel).geoFence.lng).toFixed(5)}
+                        Lat: {Number((hotelForm || hotel).geoFence.lat).toFixed(6)}, Lng: {Number((hotelForm || hotel).geoFence.lng).toFixed(6)} • Radius: {(hotelForm || hotel).geoFence?.radiusMeters || 100}m
+                        {((hotelForm || hotel).geoFence?.updatedAt || (hotelForm || hotel).geoFence?.updated_at) && (
+                          <span>
+                            {' '}• Updated: {new Date((hotelForm || hotel).geoFence.updatedAt || (hotelForm || hotel).geoFence.updated_at).toLocaleString()}
+                          </span>
+                        )}
                       </div>
                     </div>
                   ) : (
@@ -1931,13 +2017,17 @@ export default function AdminPanel({
           const nextGeo = {
             ...((hotelForm || hotel).geoFence || {}),
             enabled: true,
-            lat: geoData.lat,
-            lng: geoData.lng,
-            radiusMeters: geoData.radiusMeters
+            lat: Number(geoData.lat),
+            lng: Number(geoData.lng),
+            radiusMeters: Number(geoData.radiusMeters),
+            maxAccuracyMeters: Number((hotelForm || hotel).geoFence?.maxAccuracyMeters || 100),
+            updatedAt: geoData.updatedAt || new Date().toISOString()
           };
-          setHotelForm({ ...(hotelForm || hotel), geoFence: nextGeo });
-          await updateHotel({ geoFence: nextGeo });
-          setGeoStatusMsg(`✅ Map Boundary Saved: ${geoData.radiusMeters}m circle around (${geoData.lat.toFixed(4)}, ${geoData.lng.toFixed(4)})!`);
+          const savedHotel = await updateHotel({ geoFence: nextGeo });
+          setHotelForm({ ...(hotelForm || hotel), geoFence: savedHotel?.geoFence || nextGeo });
+          setGeoStatusMsg(
+            `✅ Saved! Lat: ${Number(nextGeo.lat).toFixed(5)}, Lng: ${Number(nextGeo.lng).toFixed(5)}, Radius: ${nextGeo.radiusMeters}m (${new Date(nextGeo.updatedAt).toLocaleTimeString()})`
+          );
         }}
       />
     </div>
