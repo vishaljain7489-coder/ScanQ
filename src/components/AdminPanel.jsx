@@ -52,6 +52,9 @@ export default function AdminPanel({
   releaseTable,
   blockTableSession,
   clearOutsideAttempts,
+  addExpense,
+  deleteExpense,
+  restoreHisab,
   lastEvent
 }) {
   const [unlocked, setUnlocked] = useState(
@@ -143,11 +146,106 @@ export default function AdminPanel({
   );
   const tableLockEnabled = hotel.tableLockEnabled !== false;
   const [busyApprovalTable, setBusyApprovalTable] = useState(null);
+  const [busyPayTable, setBusyPayTable] = useState(null);
+  const [adminToast, setAdminToast] = useState(null);
+  const [hisabOpen, setHisabOpen] = useState(false);
+  const [expTitle, setExpTitle] = useState('');
+  const [expAmount, setExpAmount] = useState('');
+  const [expMode, setExpMode] = useState('cash');
+  const [savingExp, setSavingExp] = useState(false);
+  const [restoringHisab, setRestoringHisab] = useState(false);
+  const [savedSnapshot, setSavedSnapshot] = useState(null);
   const [showRecycle, setShowRecycle] = useState(false);
   const [purgeTarget, setPurgeTarget] = useState(null);
   const [purgePin, setPurgePin] = useState('');
   const [purgeError, setPurgeError] = useState('');
   const pendingRequests = serviceRequests.filter((s) => s.status === 'pending');
+  const expenses = state?.expenses || [];
+
+  const showNotice = (title, message) => {
+    setAdminToast({ title, message });
+  };
+
+  React.useEffect(() => {
+    if (!adminToast) return;
+    const t = setTimeout(() => setAdminToast(null), 4000);
+    return () => clearTimeout(t);
+  }, [adminToast]);
+
+  // Keep today's orders & expenses snapshot safely cached in browser storage
+  React.useEffect(() => {
+    if (typeof window === 'undefined' || !state) return;
+    const key = `scanq_hisab_${slug}`;
+    try {
+      if (orders.length > 0 || expenses.length > 0) {
+        localStorage.setItem(
+          key,
+          JSON.stringify({ orders: orders.slice(0, 150), expenses: expenses.slice(0, 150), savedAt: Date.now() })
+        );
+        setSavedSnapshot(null);
+      } else if (recycleBin.length === 0) {
+        const raw = localStorage.getItem(key);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && (parsed.orders?.length > 0 || parsed.expenses?.length > 0)) {
+            setSavedSnapshot(parsed);
+          }
+        }
+      }
+    } catch {}
+  }, [state, orders, expenses, recycleBin.length, slug]);
+
+  const handleRestoreSnapshot = async () => {
+    if (!restoreHisab || !savedSnapshot || restoringHisab) return;
+    setRestoringHisab(true);
+    try {
+      const r = await restoreHisab({
+        orders: savedSnapshot.orders || [],
+        expenses: savedSnapshot.expenses || []
+      });
+      setSavedSnapshot(null);
+      showNotice(
+        'Hisab Restored ♻️',
+        `Restored ${r.restoredOrders || 0} order(s) and ${r.restoredExpenses || 0} expense(s)!`
+      );
+    } finally {
+      setRestoringHisab(false);
+    }
+  };
+
+  const handleConfirmTablePay = async (tableNum, amount = 0) => {
+    if (!confirmTablePayments || busyPayTable === tableNum) return;
+    setBusyPayTable(tableNum);
+    try {
+      setRecentlyPaidTables((prev) => ({ ...prev, [tableNum]: true }));
+      setTimeout(() => {
+        setRecentlyPaidTables((prev) => ({ ...prev, [tableNum]: false }));
+      }, 6000);
+      await confirmTablePayments(tableNum);
+      showNotice(
+        'Payment Added to Paid Revenue 🟢',
+        `Table #${tableNum} ka ${hotel.currency}${amount} Paid Revenue me add ho gaya!`
+      );
+    } finally {
+      setBusyPayTable(null);
+    }
+  };
+
+  const handleAddExpenseSubmit = async (e) => {
+    e.preventDefault();
+    if (!addExpense || savingExp) return;
+    const amt = Number(expAmount);
+    if (!expTitle.trim() || !Number.isFinite(amt) || amt <= 0) return;
+    setSavingExp(true);
+    try {
+      await addExpense({ title: expTitle.trim(), amount: amt, mode: expMode });
+      showNotice('Kharch Added 💸', `${expTitle.trim()} (${hotel.currency}${Math.round(amt)} • ${expMode.toUpperCase()}) recorded.`);
+      setExpTitle('');
+      setExpAmount('');
+    } finally {
+      setSavingExp(false);
+    }
+  };
 
   const handleApproveTable = async (tNum) => {
     if (!approveTableAccess || busyApprovalTable === tNum) return;
@@ -171,6 +269,7 @@ export default function AdminPanel({
 
   const stats = useMemo(() => {
     let paidAmount = 0;
+    let paidOrdersCount = 0;
     let pendingAmount = 0;
     let todayTotalSale = 0;
     let todayPaid = 0;
@@ -178,13 +277,21 @@ export default function AdminPanel({
     let todayCashPaid = 0;
     let todayPending = 0;
     let todayOrdersCount = 0;
+    let todayExpenses = 0;
+    let todayCashExpense = 0;
+    let todayOnlineExpense = 0;
+    let totalExpenses = 0;
     const todayStr = new Date().toDateString();
 
     for (const o of orders) {
-      if (o.paymentStatus === 'paid') paidAmount += o.total;
-      else pendingAmount += o.total;
+      if (o.paymentStatus === 'paid') {
+        paidAmount += o.total;
+        paidOrdersCount += 1;
+      } else {
+        pendingAmount += o.total;
+      }
 
-      const isToday = new Date(o.createdAt).toDateString() === todayStr;
+      const isToday = new Date(o.createdAt || Date.now()).toDateString() === todayStr;
       if (isToday) {
         todayOrdersCount += 1;
         todayTotalSale += o.total;
@@ -197,8 +304,23 @@ export default function AdminPanel({
         }
       }
     }
+
+    for (const ex of expenses) {
+      const amt = Number(ex.amount) || 0;
+      totalExpenses += amt;
+      if (new Date(ex.createdAt || Date.now()).toDateString() === todayStr) {
+        todayExpenses += amt;
+        if (ex.mode === 'online') todayOnlineExpense += amt;
+        else todayCashExpense += amt;
+      }
+    }
+
+    const netCashInGalla = todayCashPaid - todayCashExpense;
+    const todayNetProfit = todayPaid - todayExpenses;
+
     return {
       totalOrders: orders.length,
+      paidOrdersCount,
       paidAmount,
       pendingAmount,
       pendingAlerts: pendingRequests.length,
@@ -207,9 +329,20 @@ export default function AdminPanel({
       todayOnlinePaid,
       todayCashPaid,
       todayPending,
-      todayOrdersCount
+      todayOrdersCount,
+      todayExpenses,
+      todayCashExpense,
+      todayOnlineExpense,
+      totalExpenses,
+      netCashInGalla,
+      todayNetProfit
     };
-  }, [orders, pendingRequests]);
+  }, [orders, expenses, pendingRequests]);
+
+  const paidOrdersList = useMemo(
+    () => orders.filter((o) => o.paymentStatus === 'paid'),
+    [orders]
+  );
 
   const tableSummaries = useMemo(() => {
     return Array.from({ length: hotel.totalTables || 10 }, (_, idx) => {
@@ -218,20 +351,38 @@ export default function AdminPanel({
       const pendingOrders = tOrders.filter((o) => o.paymentStatus !== 'paid');
       const paidOrders = tOrders.filter((o) => o.paymentStatus === 'paid');
       const pendingTotal = pendingOrders.reduce((s, o) => s + o.total, 0);
+      const paidTotal = paidOrders.reduce((s, o) => s + o.total, 0);
       const recentlyPaid = Boolean(recentlyPaidTables[tableNum]);
+      const lastPaidOrder = paidOrders[0] || null;
       const lastPaidAmount = recentlyPaid
         ? paidOrders.reduce((s, o) => s + o.total, 0)
         : 0;
+      const hasCompletedKitchenOrder = pendingOrders.some(
+        (o) => o.orderStatus === 'ready' || o.orderStatus === 'delivered'
+      );
+      const hasOnlineClaim = pendingOrders.some((o) => o.paymentMethod === 'online');
       return {
         tableNum,
         orders: tOrders,
         pendingOrders,
         pendingTotal,
+        paidTotal,
+        lastPaidOrder,
         recentlyPaid,
-        lastPaidAmount
+        lastPaidAmount,
+        hasCompletedKitchenOrder,
+        hasOnlineClaim
       };
     });
   }, [hotel.totalTables, orders, recentlyPaidTables]);
+
+  const pendingPaymentAlerts = useMemo(
+    () =>
+      tableSummaries
+        .filter((t) => t.pendingTotal > 0)
+        .sort((a, b) => Number(b.hasCompletedKitchenOrder || b.hasOnlineClaim) - Number(a.hasCompletedKitchenOrder || a.hasOnlineClaim)),
+    [tableSummaries]
+  );
 
   const handleSaveHotel = async (e) => {
     e.preventDefault();
@@ -351,6 +502,104 @@ export default function AdminPanel({
       </header>
 
       <main className="mx-auto max-w-5xl px-4 pt-4">
+        {/* Instant Confirmation Toast */}
+        {adminToast && (
+          <div className="no-print mb-3 flex items-center justify-between gap-2 rounded-2xl border border-emerald-400/50 bg-emerald-600 px-4 py-2.5 text-white shadow-lg">
+            <div className="text-xs">
+              <span className="font-black">{adminToast.title}</span> — {adminToast.message}
+            </div>
+            <button onClick={() => setAdminToast(null)} className="text-white/80 hover:text-white text-xs font-bold">
+              ✕
+            </button>
+          </div>
+        )}
+
+        {/* Saved Snapshot Recovery Banner (protects revenue if free server container restarts) */}
+        {savedSnapshot && (
+          <div className="no-print mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-sky-400/50 bg-sky-50 p-3 text-xs dark:bg-sky-500/15 dark:border-sky-500/40">
+            <div>
+              <p className="font-extrabold text-sky-900 dark:text-sky-200">
+                ♻️ Saved Hisab Backup Available ({savedSnapshot.orders?.length || 0} Orders • {savedSnapshot.expenses?.length || 0} Expenses)
+              </p>
+              <p className="text-[11px] text-sky-700 dark:text-sky-300">
+                Server restart hone ke baad bhi apna pichla Paid Revenue &amp; Kharch hisab 1-click me wapas layein.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={restoringHisab}
+                onClick={handleRestoreSnapshot}
+                className="rounded-xl bg-sky-600 px-3.5 py-1.5 text-xs font-extrabold text-white hover:bg-sky-500 disabled:opacity-50"
+              >
+                {restoringHisab ? 'Restoring...' : '♻️ Restore Saved Hisab'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  try { localStorage.removeItem(`scanq_hisab_${slug}`); } catch {}
+                  setSavedSnapshot(null);
+                }}
+                className="rounded-xl border border-sky-300 px-2.5 py-1.5 text-[11px] font-bold text-sky-800 dark:border-white/15 dark:text-slate-300"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Sticky Payment Confirmation Notification Messages ("Table #1 ka payment aa gaya hai kya?") */}
+        {pendingPaymentAlerts.length > 0 && (
+          <div className="no-print mb-4 space-y-2">
+            {pendingPaymentAlerts.map((pt) => {
+              const latestOrder = pt.pendingOrders[0];
+              const payModeLabel =
+                latestOrder?.paymentMethod === 'online'
+                  ? '📲 UPI Online ("I Have Paid")'
+                  : latestOrder?.paymentMethod === 'cash_counter'
+                  ? '💵 Cash on Counter'
+                  : '🍽️ Pay After Food';
+              return (
+                <div
+                  key={`pay-alert-${pt.tableNum}`}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-emerald-500/60 bg-emerald-50 p-3.5 shadow-md dark:border-emerald-500/50 dark:bg-emerald-500/15"
+                >
+                  <div className="flex items-start gap-2.5">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-lg text-white">
+                      💰
+                    </div>
+                    <div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-sm font-black text-slate-900 dark:text-white">
+                          Table #{pt.tableNum} ka Payment ({hotel.currency}{pt.pendingTotal}) aa gaya hai kya?
+                        </span>
+                        {pt.hasCompletedKitchenOrder && (
+                          <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-black text-white">
+                            ✅ Order Complete / Ready
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                        {pt.pendingOrders.length} Order(s) ({pt.pendingOrders.map((o) => o.id).join(', ')}) • {payModeLabel}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busyPayTable === pt.tableNum}
+                    onClick={() => handleConfirmTablePay(pt.tableNum, pt.pendingTotal)}
+                    className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-500 active:scale-95 transition disabled:opacity-50"
+                  >
+                    {busyPayTable === pt.tableNum
+                      ? 'Adding...'
+                      : `✅ Haan, Payment Aa Gaya (+${hotel.currency}${pt.pendingTotal})`}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
         {/* Sticky Live QR Scan Approval Alerts (Approve / Deny Customer Table Access) */}
         {pendingApprovals.length > 0 && (
           <div className="no-print mb-4 space-y-2">
@@ -416,10 +665,13 @@ export default function AdminPanel({
         {/* Compact Mobile-First KPI Strip */}
         <div className="no-print grid grid-cols-2 gap-2.5 sm:grid-cols-4">
           <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3 dark:border-emerald-500/30 dark:bg-emerald-500/10">
-            <p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">🟢 Paid Revenue</p>
+            <p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">🟢 Paid Revenue (Cleared)</p>
             <p className="mt-0.5 text-lg font-extrabold text-emerald-700 dark:text-emerald-400">
               {hotel.currency}
               {stats.paidAmount}
+            </p>
+            <p className="text-[10px] font-semibold text-emerald-600/90 dark:text-emerald-300/80">
+              {stats.paidOrdersCount} Bill(s) Settled
             </p>
           </div>
           <div className="rounded-2xl border border-red-200 bg-red-50 p-3 dark:border-red-500/30 dark:bg-red-500/10">
@@ -428,10 +680,16 @@ export default function AdminPanel({
               {hotel.currency}
               {stats.pendingAmount}
             </p>
+            <p className="text-[10px] font-semibold text-red-600/80 dark:text-red-300/70">
+              {pendingPaymentAlerts.length} Table(s) Due
+            </p>
           </div>
           <div className="rounded-2xl border border-slate-200 bg-white p-3 dark:border-white/10 dark:bg-[#17171D]">
-            <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400">Total Orders</p>
+            <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400">📦 Total Orders</p>
             <p className="mt-0.5 text-lg font-extrabold text-slate-900 dark:text-white">{stats.totalOrders}</p>
+            <p className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+              {stats.todayOrdersCount} Today
+            </p>
           </div>
           <div
             onClick={() => setTab('alerts')}
@@ -439,54 +697,177 @@ export default function AdminPanel({
           >
             <p className="text-[11px] font-bold text-orange-700 dark:text-orange-300">🔔 Staff Alerts</p>
             <p className="mt-0.5 text-lg font-extrabold text-orange-700 dark:text-orange-400">{stats.pendingAlerts}</p>
+            <p className="text-[10px] font-semibold text-orange-700/80 dark:text-orange-300/70">
+              Tap to view requests
+            </p>
           </div>
         </div>
 
-        {/* Today's Full-Day Sales & Payment Box */}
-        <div className="no-print mt-3 rounded-2xl border border-slate-200 bg-[#141414] p-4 text-white shadow-sm">
+        {/* Today's Full-Day Galla, Earnings & Expense Summary Box */}
+        <div className="no-print mt-3 rounded-2xl border border-slate-200 bg-[#141414] p-4 text-white shadow-sm dark:border-white/10">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <p className="text-[11px] font-bold uppercase tracking-wider text-orange-400">
-                📊 Today&apos;s Full-Day Summary (आज का हिसाब)
+                📊 Today&apos;s Full-Day Galla &amp; Hisab (आज का हिसाब-किताब)
               </p>
               <p className="text-[11px] text-slate-400">
                 {new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })} •{' '}
-                {stats.todayOrdersCount} Order(s) Today
+                {stats.todayOrdersCount} Order(s) Today • Sale: {hotel.currency}{stats.todayTotalSale}
               </p>
             </div>
-            <div className="text-right">
-              <p className="text-[11px] text-slate-400">आज की कुल सेल (Total Sale)</p>
-              <p className="text-xl font-extrabold text-white">
-                {hotel.currency}
-                {stats.todayTotalSale}
+            <div className="flex items-center gap-2">
+              <div className="text-right mr-1">
+                <p className="text-[10px] text-slate-400">आज की शुद्ध कमाई (Net Earning)</p>
+                <p className="text-lg font-extrabold text-emerald-400">
+                  {hotel.currency}{stats.todayNetProfit}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHisabOpen((v) => !v)}
+                className="rounded-xl border border-orange-500/50 bg-orange-500/20 px-3 py-2 text-[11px] font-extrabold text-orange-300 hover:bg-orange-500/30 transition"
+              >
+                {hisabOpen ? 'Hide Galla ▲' : '💸 Add Kharch / Ledger ▼'}
+              </button>
+            </div>
+          </div>
+
+          <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-2 border-t border-white/10 pt-3 text-xs">
+            <div className="rounded-xl bg-emerald-500/15 px-3 py-2">
+              <p className="text-[10px] font-semibold text-emerald-300">📲 आज UPI आया</p>
+              <p className="text-sm font-extrabold text-emerald-400">
+                {hotel.currency}{stats.todayOnlinePaid}
+              </p>
+            </div>
+            <div className="rounded-xl bg-sky-500/15 px-3 py-2">
+              <p className="text-[10px] font-semibold text-sky-300">💵 आज Cash आया</p>
+              <p className="text-sm font-extrabold text-sky-300">
+                {hotel.currency}{stats.todayCashPaid}
+              </p>
+            </div>
+            <div className="rounded-xl bg-amber-500/15 px-3 py-2">
+              <p className="text-[10px] font-semibold text-amber-300">💸 आज का खर्च (Kharch)</p>
+              <p className="text-sm font-extrabold text-amber-300">
+                {hotel.currency}{stats.todayExpenses}
+              </p>
+            </div>
+            <div className="rounded-xl bg-white/10 px-3 py-2">
+              <p className="text-[10px] font-semibold text-slate-300">🏦 गल्ले में नकद (Cash in Hand)</p>
+              <p className="text-sm font-extrabold text-white">
+                {hotel.currency}{stats.netCashInGalla}
               </p>
             </div>
           </div>
 
-          <div className="mt-3 grid grid-cols-3 gap-2 border-t border-white/10 pt-3 text-xs">
-            <div className="rounded-xl bg-emerald-500/15 px-3 py-2">
-              <p className="text-[10px] font-semibold text-emerald-300">आज आया पेमेंट (Received)</p>
-              <p className="text-sm font-extrabold text-emerald-400">
-                {hotel.currency}
-                {stats.todayPaid}
-              </p>
+          {hisabOpen && (
+            <div className="mt-4 space-y-4 border-t border-white/10 pt-4">
+              {/* Quick Add Expense Form */}
+              <form onSubmit={handleAddExpenseSubmit} className="grid gap-2 sm:grid-cols-4">
+                <input
+                  type="text"
+                  required
+                  value={expTitle}
+                  onChange={(e) => setExpTitle(e.target.value)}
+                  placeholder="Kharch Name (e.g. Paneer, Gas, Tea)"
+                  className="sm:col-span-2 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs text-white placeholder-slate-400 focus:border-orange-500 focus:outline-none"
+                />
+                <div className="flex gap-1.5">
+                  <input
+                    type="number"
+                    min="1"
+                    required
+                    value={expAmount}
+                    onChange={(e) => setExpAmount(e.target.value)}
+                    placeholder="₹ Amount"
+                    className="w-full rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs text-white placeholder-slate-400 focus:border-orange-500 focus:outline-none"
+                  />
+                  <select
+                    value={expMode}
+                    onChange={(e) => setExpMode(e.target.value)}
+                    className="rounded-xl border border-white/15 bg-[#1C1C22] px-2 py-2 text-[11px] font-bold text-white"
+                  >
+                    <option value="cash">Cash</option>
+                    <option value="online">UPI</option>
+                  </select>
+                </div>
+                <button
+                  type="submit"
+                  disabled={savingExp}
+                  className="rounded-xl bg-orange-500 px-3 py-2 text-xs font-extrabold text-white hover:bg-orange-600 disabled:opacity-50"
+                >
+                  {savingExp ? 'Saving...' : '+ Add Kharch'}
+                </button>
+              </form>
+
+              {/* Cleared Payments & Expenses Ledgers */}
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="rounded-xl border border-white/10 bg-white/5 p-3">
+                  <p className="text-[11px] font-extrabold text-emerald-400">
+                    ✅ Cleared Payments ({paidOrdersList.length} • Total {hotel.currency}{stats.paidAmount})
+                  </p>
+                  {paidOrdersList.length === 0 ? (
+                    <p className="mt-2 text-[11px] text-slate-400">Abhi tak koi settled payment nahi hai.</p>
+                  ) : (
+                    <div className="mt-2 max-h-40 space-y-1.5 overflow-y-auto pr-1">
+                      {paidOrdersList.slice(0, 15).map((po) => (
+                        <div key={po.id} className="flex items-center justify-between rounded-lg bg-black/30 px-2.5 py-1.5 text-[11px]">
+                          <div>
+                            <span className="font-bold text-white">Table #{po.tableNumber}</span>{' '}
+                            <span className="text-slate-400">• {po.id}</span>
+                            <p className="text-[10px] text-slate-400">
+                              {po.paymentMethod === 'online' ? '📲 UPI' : '💵 Cash'} •{' '}
+                              {new Date(po.paidAt || po.createdAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            </p>
+                          </div>
+                          <span className="font-extrabold text-emerald-400">
+                            +{hotel.currency}{po.total}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="rounded-xl border border-white/10 bg-white/5 p-3">
+                  <p className="text-[11px] font-extrabold text-amber-300">
+                    💸 Expenses Log ({expenses.length} • Total {hotel.currency}{stats.totalExpenses})
+                  </p>
+                  {expenses.length === 0 ? (
+                    <p className="mt-2 text-[11px] text-slate-400">Koi kharch add nahi kiya gaya hai.</p>
+                  ) : (
+                    <div className="mt-2 max-h-40 space-y-1.5 overflow-y-auto pr-1">
+                      {expenses.slice(0, 15).map((ex) => (
+                        <div key={ex.id} className="flex items-center justify-between rounded-lg bg-black/30 px-2.5 py-1.5 text-[11px]">
+                          <div>
+                            <span className="font-bold text-white">{ex.title}</span>
+                            <p className="text-[10px] text-slate-400">
+                              {ex.mode === 'online' ? '📲 UPI' : '💵 Cash (Galla)'} •{' '}
+                              {new Date(ex.createdAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-extrabold text-amber-300">
+                              -{hotel.currency}{ex.amount}
+                            </span>
+                            {deleteExpense && (
+                              <button
+                                type="button"
+                                onClick={() => deleteExpense(ex.id)}
+                                className="text-red-400 hover:text-red-300 text-xs font-bold"
+                                title="Delete expense"
+                              >
+                                ×
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
-            <div className="rounded-xl bg-white/10 px-3 py-2">
-              <p className="text-[10px] font-semibold text-slate-300">UPI / Cash Breakup</p>
-              <p className="text-[11px] font-bold text-white">
-                UPI: {hotel.currency}
-                {stats.todayOnlinePaid} • Cash: {hotel.currency}
-                {stats.todayCashPaid}
-              </p>
-            </div>
-            <div className="rounded-xl bg-red-500/15 px-3 py-2">
-              <p className="text-[10px] font-semibold text-red-300">आज बाकी (Pending)</p>
-              <p className="text-sm font-extrabold text-red-400">
-                {hotel.currency}
-                {stats.todayPending}
-              </p>
-            </div>
-          </div>
+          )}
         </div>
 
         {/* TAB 1: TABLES (Mobile-First Grid) */}
@@ -672,17 +1053,17 @@ export default function AdminPanel({
                       )}
                       {hasPending && (
                         <button
-                          onClick={async () => {
-                            setRecentlyPaidTables((prev) => ({ ...prev, [t.tableNum]: true }));
-                            setTimeout(() => {
-                              setRecentlyPaidTables((prev) => ({ ...prev, [t.tableNum]: false }));
-                            }, 5000);
-                            await confirmTablePayments(t.tableNum);
-                          }}
-                          className="w-full rounded-xl bg-emerald-600 py-2.5 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-500 transition active:scale-98"
+                          disabled={busyPayTable === t.tableNum}
+                          onClick={() => handleConfirmTablePay(t.tableNum, t.pendingTotal)}
+                          className="w-full rounded-xl bg-emerald-600 py-2.5 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-500 transition active:scale-98 disabled:opacity-50"
                         >
-                          1-Click Paid &amp; Bill
+                          {busyPayTable === t.tableNum ? 'Confirming...' : `1-Click Paid & Bill (${hotel.currency}${t.pendingTotal})`}
                         </button>
+                      )}
+                      {!hasPending && t.paidTotal > 0 && (
+                        <p className="text-center text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
+                          🟢 Cleared Today on Table #{t.tableNum}: {hotel.currency}{t.paidTotal}
+                        </p>
                       )}
                       {(isOccupied || isDenied) ? (
                         <div className="grid grid-cols-2 gap-1.5">
@@ -877,7 +1258,7 @@ export default function AdminPanel({
 
                     <div className="flex items-center justify-between text-xs text-slate-500 pt-1 dark:text-slate-400">
                       <span>Status: <strong className="uppercase text-slate-800 dark:text-slate-200">{order.orderStatus}</strong></span>
-                      <span>Payment: <strong className="capitalize text-slate-800 dark:text-slate-200">{order.paymentMethod.replaceAll('_', ' ')}</strong></span>
+                      <span>Payment: <strong className="capitalize text-slate-800 dark:text-slate-200">{String(order.paymentMethod || 'counter').replace(/_/g, ' ')}</strong></span>
                     </div>
 
                     <div className="flex items-center justify-between border-t border-slate-100 pt-3 dark:border-white/10">
@@ -890,7 +1271,10 @@ export default function AdminPanel({
                       <div className="flex items-center gap-2">
                         {!isPaid && (
                           <button
-                            onClick={() => confirmPayment(order.id)}
+                            onClick={async () => {
+                              await confirmPayment(order.id);
+                              showNotice('Payment Added to Paid Revenue 🟢', `Order ${order.id} (${hotel.currency}${order.total}) Paid Revenue me add ho gaya!`);
+                            }}
                             className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-500 transition active:scale-98"
                           >
                             Confirm Payment &amp; Send Bill

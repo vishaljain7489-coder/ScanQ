@@ -440,8 +440,10 @@ export function useScanQ(onEventCallback, slug = 'royal-spice') {
       notifyNewActivity(freshState);
 
       const orderSig = (freshState.orders || [])
-        .slice(0, 20)
         .map((o) => `${o.id}:${o.orderStatus}:${o.etaMinutes ?? ''}:${o.paymentStatus}:${o.roundCount || 1}:${o.total}`)
+        .join('|');
+      const expSig = (freshState.expenses || [])
+        .map((e) => `${e.id}:${e.amount}:${e.mode}`)
         .join('|');
       const reqSig = (freshState.serviceRequests || [])
         .filter((r) => r.status === 'pending')
@@ -460,7 +462,7 @@ export function useScanQ(onEventCallback, slug = 'royal-spice') {
       const gf = freshState.hotel?.geoFence || {};
       const geoSig = `${gf.enabled}:${gf.lat}:${gf.lng}:${gf.radiusMeters}:${freshState.hotel?.tableLockEnabled}:${freshState.hotel?.diningSessionMinutes || 60}:${freshState.hotel?.name || ''}`;
       const outSig = `${freshState.outsideAttempts?.length || 0}:${freshState.outsideAttempts?.[0]?.id || ''}`;
-      const hash = `${freshState.orders?.length || 0}#${orderSig}#${reqSig}#${appSig}#${sesSig}#${menuSig}#${catSig}#${geoSig}#${outSig}`;
+      const hash = `${freshState.orders?.length || 0}#${orderSig}#${expSig}#${reqSig}#${appSig}#${sesSig}#${menuSig}#${catSig}#${geoSig}#${outSig}`;
 
       if (hash !== lastHashRef.current || force) {
         lastHashRef.current = hash;
@@ -602,8 +604,35 @@ export function useScanQ(onEventCallback, slug = 'royal-spice') {
       });
       return api(`/api/orders/${id}/status`, 'PATCH', { orderStatus, etaMinutes });
     },
-    confirmPayment: (id) => api(`/api/orders/${id}/confirm-payment`, 'POST'),
-    confirmTablePayments: (tableNumber) => api(`/api/orders/table/${tableNumber}/confirm-all`, 'POST'),
+    confirmPayment: async (id) => {
+      const nowIso = new Date().toISOString();
+      setState((prev) => {
+        if (!prev?.orders) return prev;
+        return {
+          ...prev,
+          orders: prev.orders.map((o) =>
+            o.id === id ? { ...o, paymentStatus: 'paid', billGenerated: true, paidAt: nowIso } : o
+          )
+        };
+      });
+      return api(`/api/orders/${id}/confirm-payment`, 'POST');
+    },
+    confirmTablePayments: async (tableNumber) => {
+      const tNum = Number(tableNumber);
+      const nowIso = new Date().toISOString();
+      setState((prev) => {
+        if (!prev?.orders) return prev;
+        return {
+          ...prev,
+          orders: prev.orders.map((o) =>
+            o.tableNumber === tNum && o.paymentStatus !== 'paid'
+              ? { ...o, paymentStatus: 'paid', billGenerated: true, paidAt: nowIso }
+              : o
+          )
+        };
+      });
+      return api(`/api/orders/table/${tableNumber}/confirm-all`, 'POST');
+    },
     requestTableAccess: (payload) => api('/api/table/request-access', 'POST', payload),
     confirmGpsAndCode: (payload) => api('/api/table/confirm-gps-and-code', 'POST', payload),
     verifyTableCode: (payload) => api('/api/table/verify-code', 'POST', payload),
@@ -627,6 +656,9 @@ export function useScanQ(onEventCallback, slug = 'royal-spice') {
       return api(`/api/service-requests/${id}/resolve`, 'PATCH');
     },
     submitFeedback: (payload) => api('/api/feedback', 'POST', payload),
+    addExpense: (payload) => api('/api/expenses', 'POST', payload),
+    deleteExpense: (id) => api(`/api/expenses/${id}`, 'DELETE'),
+    restoreHisab: (payload) => api('/api/admin/restore-hisab', 'POST', payload),
     deleteOrder: (id) => api(`/api/orders/${id}`, 'DELETE'),
     restoreOrder: (id) => api(`/api/recycle-bin/${id}/restore`, 'POST'),
     purgeOrder: (id, pin) => api(`/api/recycle-bin/${id}`, 'DELETE', { pin }),

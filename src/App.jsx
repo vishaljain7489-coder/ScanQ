@@ -142,6 +142,9 @@ export default function App() {
         releaseTable={scanq.releaseTable}
         blockTableSession={scanq.blockTableSession}
         clearOutsideAttempts={scanq.clearOutsideAttempts}
+        addExpense={scanq.addExpense}
+        deleteExpense={scanq.deleteExpense}
+        restoreHisab={scanq.restoreHisab}
         lastEvent={lastEvent}
       />
     );

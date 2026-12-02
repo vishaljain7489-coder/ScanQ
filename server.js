@@ -134,6 +134,7 @@ function createDefaultRestaurant(slug = 'royal-spice', name = 'Royal Spice Kitch
       { id: 'm17', categoryId: 'cat-dessert', name: 'Sizzling Brownie', price: 160, veg: true, available: true, description: 'Warm chocolate brownie with vanilla ice cream & fudge.' }
     ],
     orders: [],
+    expenses: [],
     serviceRequests: [],
     feedbacks: [],
     recycleBin: [],
@@ -161,6 +162,7 @@ function normalizeStore(store) {
     if (!Array.isArray(r.categories) || r.categories.length === 0) r.categories = structuredClone(sample.categories);
     if (!Array.isArray(r.menu) || r.menu.length === 0) r.menu = structuredClone(sample.menu);
     if (!Array.isArray(r.outsideAttempts)) r.outsideAttempts = [];
+    if (!Array.isArray(r.expenses)) r.expenses = [];
     if (!r.tableApprovals) r.tableApprovals = {};
     if (!r.tableSessions) r.tableSessions = {};
   }
@@ -217,6 +219,7 @@ function getSafeTenantState(tenant) {
       ...cleanHotel,
       tableLockEnabled: tenant.hotel?.tableLockEnabled !== false
     },
+    expenses: tenant.expenses || [],
     outsideAttempts: tenant.outsideAttempts || [],
     tableApprovals: tenant.tableApprovals || {}
   };
@@ -1605,6 +1608,77 @@ app.post('/api/feedback', (req, res) => {
   saveStore();
   broadcast(tenant.slug, 'feedback_added', fb);
   res.status(201).json(fb);
+});
+
+// Expenses (Daily Kharch / Galla Tracker)
+app.post('/api/expenses', (req, res) => {
+  const tenant = getTenant(req);
+  const { title, amount, mode = 'cash', category = 'General' } = req.body || {};
+  const cleanTitle = String(title || '').trim();
+  const numAmount = Number(amount);
+  if (!cleanTitle || !Number.isFinite(numAmount) || numAmount <= 0) {
+    return res.status(400).json({ error: 'Valid expense title and amount (> 0) are required' });
+  }
+  if (!Array.isArray(tenant.expenses)) tenant.expenses = [];
+  const exp = {
+    id: `EXP-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+    title: cleanTitle,
+    amount: Math.round(numAmount),
+    mode: mode === 'online' ? 'online' : 'cash',
+    category: String(category || 'General').trim() || 'General',
+    createdAt: new Date().toISOString()
+  };
+  tenant.expenses.unshift(exp);
+  if (tenant.expenses.length > 500) tenant.expenses = tenant.expenses.slice(0, 500);
+  saveStore();
+  broadcast(tenant.slug, 'expense_added', exp);
+  res.status(201).json(exp);
+});
+
+app.delete('/api/expenses/:id', (req, res) => {
+  const tenant = getTenant(req);
+  if (!Array.isArray(tenant.expenses)) tenant.expenses = [];
+  const before = tenant.expenses.length;
+  tenant.expenses = tenant.expenses.filter((e) => e.id !== req.params.id);
+  if (tenant.expenses.length === before) return res.status(404).json({ error: 'Expense not found' });
+  saveStore();
+  broadcast(tenant.slug, 'expense_deleted', { id: req.params.id });
+  res.json({ ok: true });
+});
+
+// Restore Today's Orders/Expenses Snapshot safely only if store restarted empty
+app.post('/api/admin/restore-hisab', (req, res) => {
+  const tenant = getTenant(req);
+  const { orders = [], expenses = [] } = req.body || {};
+  const existingOrderIds = new Set((tenant.orders || []).map((o) => o.id));
+  const existingExpIds = new Set((tenant.expenses || []).map((e) => e.id));
+  let restoredOrders = 0;
+  let restoredExpenses = 0;
+
+  if (Array.isArray(orders)) {
+    for (const o of orders) {
+      if (o?.id && !existingOrderIds.has(o.id)) {
+        tenant.orders.push(o);
+        existingOrderIds.add(o.id);
+        restoredOrders += 1;
+      }
+    }
+    tenant.orders.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+  }
+  if (Array.isArray(expenses)) {
+    if (!Array.isArray(tenant.expenses)) tenant.expenses = [];
+    for (const e of expenses) {
+      if (e?.id && !existingExpIds.has(e.id)) {
+        tenant.expenses.push(e);
+        existingExpIds.add(e.id);
+        restoredExpenses += 1;
+      }
+    }
+    tenant.expenses.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+  }
+  saveStore();
+  broadcast(tenant.slug, 'hisab_restored', { restoredOrders, restoredExpenses });
+  res.json({ ok: true, restoredOrders, restoredExpenses });
 });
 
 // Soft-delete order to Recycle Bin
