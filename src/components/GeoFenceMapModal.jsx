@@ -1,8 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { X, Navigation, Check, MapPin, Shield, Layers, ZoomIn, ZoomOut } from 'lucide-react';
+import { X, Navigation, Check, MapPin, Shield, Search } from 'lucide-react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { captureStrictGPS } from '../hooks/useScanQ';
 import { clampRadiusMeters, MIN_RADIUS_METERS, MAX_RADIUS_METERS } from '../utils/geo';
 
 export default function GeoFenceMapModal({
@@ -24,6 +23,8 @@ export default function GeoFenceMapModal({
   const [radius, setRadius] = useState(() => clampRadiusMeters(initialRadius, 100));
   const [locating, setLocating] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searching, setSearching] = useState(false);
 
   // Custom DivIcon for sharp, modern look without broken asset paths
   const createHotelPinIcon = () => {
@@ -164,32 +165,84 @@ export default function GeoFenceMapModal({
     }
   };
 
-  // Locate Me using strict High-Accuracy GPS
-  const handleLocateMe = async (showStatus = true) => {
-    setLocating(true);
-    if (showStatus) setStatusMsg('📡 Getting current live high-accuracy GPS...');
-    try {
-      const fix = await captureStrictGPS({ timeoutMs: 10000, maxAccuracyMeters: 250 });
-      const newLat = Number(fix.lat.toFixed(6));
-      const newLng = Number(fix.lng.toFixed(6));
-      setLat(newLat);
-      setLng(newLng);
+  const moveMapPin = (newLat, newLng, zoomLevel = 18) => {
+    const cleanLat = Number(Number(newLat).toFixed(6));
+    const cleanLng = Number(Number(newLng).toFixed(6));
+    setLat(cleanLat);
+    setLng(cleanLng);
+    if (mapInstanceRef.current) {
+      mapInstanceRef.current.setView([cleanLat, cleanLng], zoomLevel);
+    }
+    if (markerRef.current) {
+      markerRef.current.setLatLng([cleanLat, cleanLng]);
+      markerRef.current.openPopup();
+    }
+    if (circleRef.current) {
+      circleRef.current.setLatLng([cleanLat, cleanLng]);
+    }
+  };
 
-      if (mapInstanceRef.current) {
-        mapInstanceRef.current.setView([newLat, newLng], 18);
+  // Locate Admin Device: High-Accuracy GPS first, graceful Network/Wi-Fi fallback for desktops/indoors
+  const handleLocateMe = async (showStatus = true) => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setStatusMsg('❌ Browser location unsupported. Search your area or drag the 🏨 pin on map.');
+      return;
+    }
+    setLocating(true);
+    if (showStatus) setStatusMsg('📡 Detecting your current location...');
+
+    const getPos = (opts) =>
+      new Promise((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(resolve, reject, opts);
+      });
+
+    try {
+      let pos = null;
+      try {
+        pos = await getPos({ enableHighAccuracy: true, maximumAge: 0, timeout: 5000 });
+      } catch (err) {
+        if (err?.code === 1) throw err; // Permission denied -> don't retry
+        // Fallback for Laptops / Desktops / Indoors where High-Accuracy times out
+        pos = await getPos({ enableHighAccuracy: false, maximumAge: 60000, timeout: 7000 });
       }
-      if (markerRef.current) {
-        markerRef.current.setLatLng([newLat, newLng]);
-        markerRef.current.openPopup();
+      const acc = Math.round(pos.coords.accuracy || 50);
+      moveMapPin(pos.coords.latitude, pos.coords.longitude, acc > 200 ? 15 : 18);
+      if (acc <= 100) {
+        setStatusMsg(`✅ Live GPS Found (±${acc}m)! Adjust pin if needed & Save.`);
+      } else {
+        setStatusMsg(`📍 Approximate location found (±${acc}m). Drag 🏨 pin onto your exact restaurant & Save.`);
       }
-      if (circleRef.current) {
-        circleRef.current.setLatLng([newLat, newLng]);
-      }
-      if (showStatus) setStatusMsg(`✅ Location found (±${fix.accuracy}m)! Drag pin or adjust circle.`);
     } catch (err) {
-      if (showStatus) setStatusMsg(`❌ ${err.message}`);
+      if (err?.code === 1) {
+        setStatusMsg('🔒 Location blocked in browser. Allow Location in 🔒 address bar OR search/drag the 🏨 pin manually.');
+      } else {
+        setStatusMsg('⚠️ Could not auto-detect GPS on this device. Search your area above or tap/drag the 🏨 pin on map.');
+      }
     } finally {
       setLocating(false);
+    }
+  };
+
+  const handleSearchPlace = async (e) => {
+    e.preventDefault();
+    if (!searchQuery.trim() || searching) return;
+    setSearching(true);
+    setStatusMsg('🔍 Searching location on map...');
+    try {
+      const res = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(searchQuery.trim())}`
+      );
+      const data = await res.json();
+      if (Array.isArray(data) && data.length > 0) {
+        moveMapPin(Number(data[0].lat), Number(data[0].lon), 17);
+        setStatusMsg(`📍 Moved to "${data[0].display_name.split(',').slice(0, 2).join(',')}". Drag 🏨 pin to exact spot!`);
+      } else {
+        setStatusMsg('❌ Place not found. Try a nearby landmark or city name.');
+      }
+    } catch {
+      setStatusMsg('❌ Search failed. Check internet or drag the 🏨 pin on map.');
+    } finally {
+      setSearching(false);
     }
   };
 
@@ -232,22 +285,50 @@ export default function GeoFenceMapModal({
           </button>
         </div>
 
+        {/* Search Bar + Quick Locate Toolbar */}
+        <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 dark:border-white/10 dark:bg-[#121217]">
+          <form onSubmit={handleSearchPlace} className="flex flex-1 min-w-[180px] items-center gap-1.5">
+            <div className="relative flex-1">
+              <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search area / city / market..."
+                className="w-full rounded-xl border border-slate-200 bg-white py-1.5 pl-8 pr-3 text-xs text-slate-900 focus:border-orange-500 focus:outline-none dark:border-white/15 dark:bg-[#1C1C24] dark:text-white"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={searching}
+              className="rounded-xl bg-slate-800 px-3 py-1.5 text-xs font-bold text-white hover:bg-slate-700 disabled:opacity-50 dark:bg-white/15 dark:hover:bg-white/25"
+            >
+              {searching ? '...' : 'Go'}
+            </button>
+          </form>
+          <button
+            type="button"
+            onClick={() => handleLocateMe(true)}
+            disabled={locating}
+            className="flex items-center gap-1.5 rounded-xl bg-orange-500 px-3.5 py-1.5 text-xs font-extrabold text-white shadow-sm hover:bg-orange-600 active:scale-95 transition disabled:opacity-60"
+          >
+            <Navigation className={`h-3.5 w-3.5 ${locating ? 'animate-spin' : ''}`} />
+            {locating ? 'Detecting...' : '📍 Use My Live Location'}
+          </button>
+        </div>
+
         {/* Map Container */}
         <div className="relative flex-1 bg-slate-100">
           <div ref={mapContainerRef} className="h-full w-full z-0" />
 
-          {/* Quick Locate Button Floating on Map */}
-          <div className="absolute top-3 right-3 z-10 flex flex-col gap-2">
-            <button
-              type="button"
-              onClick={() => handleLocateMe(true)}
-              disabled={locating}
-              className="flex items-center gap-1.5 rounded-xl border border-orange-500/40 bg-orange-500 px-3.5 py-2 text-xs font-extrabold text-white shadow-lg hover:bg-orange-600 active:scale-95 transition"
-            >
-              <Navigation className={`h-3.5 w-3.5 ${locating ? 'animate-spin' : ''}`} />
-              {locating ? 'Detecting Live GPS...' : '📍 Use My Live Location'}
-            </button>
-          </div>
+          {/* Live Status Banner directly on Map */}
+          {statusMsg && (
+            <div className="absolute top-2.5 left-2.5 right-2.5 z-10 pointer-events-none">
+              <div className="inline-block max-w-full rounded-xl bg-slate-900/90 px-3 py-1.5 text-[11px] font-bold text-white shadow-lg border border-white/15">
+                {statusMsg}
+              </div>
+            </div>
+          )}
 
           {/* Map Tip Banner */}
           <div className="absolute bottom-2 left-2 right-12 z-10 pointer-events-none">
