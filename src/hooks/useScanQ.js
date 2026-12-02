@@ -110,7 +110,7 @@ export function calcDistanceMeters(lat1, lon1, lat2, lon2) {
   return dist === null ? Infinity : dist;
 }
 
-export function captureStrictGPS({ timeoutMs = 10000, maxAccuracyMeters = 100 } = {}) {
+export function captureStrictGPS({ timeoutMs = 5500, maxAccuracyMeters = 100 } = {}) {
   return new Promise((resolve, reject) => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       const e = new Error('GPS not supported on this device.');
@@ -177,7 +177,7 @@ export function captureStrictGPS({ timeoutMs = 10000, maxAccuracyMeters = 100 } 
             fail('Location permission denied. Please allow High-Accuracy GPS Location in browser settings.', 'PERMISSION_DENIED');
           }
         },
-        { enableHighAccuracy: true, maximumAge: 0, timeout: timeoutMs }
+        { enableHighAccuracy: true, maximumAge: 8000, timeout: timeoutMs }
       );
     } catch {}
 
@@ -205,11 +205,11 @@ export function captureStrictGPS({ timeoutMs = 10000, maxAccuracyMeters = 100 } 
       } else {
         fail('Could not get live GPS location. Please turn ON Device Location (High Accuracy) and tap Retry.', 'TIMEOUT');
       }
-    }, Math.max(3000, timeoutMs));
+    }, Math.max(2500, timeoutMs));
   });
 }
 
-export function captureAccurateGPS(durationMs = 8000) {
+export function captureAccurateGPS(durationMs = 5500) {
   return captureStrictGPS({ timeoutMs: durationMs, maxAccuracyMeters: 100 });
 }
 
@@ -633,7 +633,11 @@ export function useScanQ(onEventCallback, slug = 'royal-spice') {
             o.tableNumber === tNum && o.paymentStatus !== 'paid'
               ? { ...o, paymentStatus: 'paid', billGenerated: true, paidAt: nowIso }
               : o
-          )
+          ),
+          tableSessions: {
+            ...(prev.tableSessions || {}),
+            [tNum]: { ...(prev.tableSessions?.[tNum] || {}), status: 'available', token: null }
+          }
         };
       });
       return api(`/api/orders/table/${tableNumber}/confirm-all`, 'POST');
@@ -641,10 +645,76 @@ export function useScanQ(onEventCallback, slug = 'royal-spice') {
     requestTableAccess: (payload) => api('/api/table/request-access', 'POST', payload),
     confirmGpsAndCode: (payload) => api('/api/table/confirm-gps-and-code', 'POST', payload),
     verifyTableCode: (payload) => api('/api/table/verify-code', 'POST', payload),
-    approveTableAccess: (tableNumber) => api(`/api/table/${tableNumber}/approve`, 'POST'),
-    denyTableAccess: (tableNumber) => api(`/api/table/${tableNumber}/deny`, 'POST'),
-    releaseTable: (tableNumber) => api(`/api/table/${tableNumber}/release`, 'POST'),
-    blockTableSession: (tableNumber) => api(`/api/table/${tableNumber}/block-session`, 'POST'),
+    approveTableAccess: async (tableNumber) => {
+      const tNum = Number(tableNumber);
+      setState((prev) => {
+        if (!prev) return prev;
+        const app = prev.tableApprovals?.[tNum];
+        return {
+          ...prev,
+          tableApprovals: app
+            ? { ...prev.tableApprovals, [tNum]: { ...app, status: 'approved' } }
+            : prev.tableApprovals,
+          tableSessions: {
+            ...(prev.tableSessions || {}),
+            [tNum]: {
+              ...(prev.tableSessions?.[tNum] || {}),
+              status: 'occupied',
+              guestName: app?.guestName || prev.tableSessions?.[tNum]?.guestName || 'Guest'
+            }
+          }
+        };
+      });
+      return api(`/api/table/${tableNumber}/approve`, 'POST');
+    },
+    denyTableAccess: async (tableNumber) => {
+      const tNum = Number(tableNumber);
+      setState((prev) => {
+        if (!prev) return prev;
+        const app = prev.tableApprovals?.[tNum];
+        return {
+          ...prev,
+          tableApprovals: app
+            ? { ...prev.tableApprovals, [tNum]: { ...app, status: 'denied' } }
+            : prev.tableApprovals
+        };
+      });
+      return api(`/api/table/${tableNumber}/deny`, 'POST');
+    },
+    releaseTable: async (tableNumber) => {
+      const tNum = Number(tableNumber);
+      setState((prev) => {
+        if (!prev) return prev;
+        const nextApprovals = { ...(prev.tableApprovals || {}) };
+        delete nextApprovals[tNum];
+        return {
+          ...prev,
+          tableApprovals: nextApprovals,
+          tableSessions: {
+            ...(prev.tableSessions || {}),
+            [tNum]: { status: 'available', token: null }
+          }
+        };
+      });
+      return api(`/api/table/${tableNumber}/release`, 'POST');
+    },
+    blockTableSession: async (tableNumber) => {
+      const tNum = Number(tableNumber);
+      setState((prev) => {
+        if (!prev) return prev;
+        const nextApprovals = { ...(prev.tableApprovals || {}) };
+        delete nextApprovals[tNum];
+        return {
+          ...prev,
+          tableApprovals: nextApprovals,
+          tableSessions: {
+            ...(prev.tableSessions || {}),
+            [tNum]: { status: 'available', token: null }
+          }
+        };
+      });
+      return api(`/api/table/${tableNumber}/block-session`, 'POST');
+    },
     logOutsideAttempt: (payload) => api('/api/security/log-outside', 'POST', payload),
     clearOutsideAttempts: () => api('/api/security/outside-attempts', 'DELETE'),
     sendServiceRequest: (payload) => api('/api/service-requests', 'POST', payload),
@@ -662,10 +732,38 @@ export function useScanQ(onEventCallback, slug = 'royal-spice') {
     },
     submitFeedback: (payload) => api('/api/feedback', 'POST', payload),
     addExpense: (payload) => api('/api/expenses', 'POST', payload),
-    deleteExpense: (id) => api(`/api/expenses/${id}`, 'DELETE'),
+    deleteExpense: async (id) => {
+      setState((prev) => {
+        if (!prev?.expenses) return prev;
+        return { ...prev, expenses: prev.expenses.filter((e) => e.id !== id) };
+      });
+      return api(`/api/expenses/${id}`, 'DELETE');
+    },
     restoreHisab: (payload) => api('/api/admin/restore-hisab', 'POST', payload),
-    deleteOrder: (id) => api(`/api/orders/${id}`, 'DELETE'),
-    restoreOrder: (id) => api(`/api/recycle-bin/${id}/restore`, 'POST'),
+    deleteOrder: async (id) => {
+      setState((prev) => {
+        if (!prev?.orders) return prev;
+        const target = prev.orders.find((o) => o.id === id);
+        return {
+          ...prev,
+          orders: prev.orders.filter((o) => o.id !== id),
+          recycleBin: target ? [target, ...(prev.recycleBin || [])] : prev.recycleBin
+        };
+      });
+      return api(`/api/orders/${id}`, 'DELETE');
+    },
+    restoreOrder: async (id) => {
+      setState((prev) => {
+        if (!prev?.recycleBin) return prev;
+        const target = prev.recycleBin.find((o) => o.id === id);
+        return {
+          ...prev,
+          recycleBin: prev.recycleBin.filter((o) => o.id !== id),
+          orders: target ? [target, ...(prev.orders || [])] : prev.orders
+        };
+      });
+      return api(`/api/recycle-bin/${id}/restore`, 'POST');
+    },
     purgeOrder: (id, pin) => api(`/api/recycle-bin/${id}`, 'DELETE', { pin }),
     updateHotel: (payload) => api('/api/hotel', 'PUT', payload),
     addCategory: (payload) => api('/api/categories', 'POST', payload),

@@ -338,7 +338,7 @@ export default function CustomerPanel({
           }
     );
 
-    captureStrictGPS({ timeoutMs: 10000, maxAccuracyMeters: gfMaxAcc })
+    captureStrictGPS({ timeoutMs: 6000, maxAccuracyMeters: gfMaxAcc })
       .then((fix) => {
         evaluatePosition({
           coords: { latitude: fix.lat, longitude: fix.lng, accuracy: fix.accuracy },
@@ -504,7 +504,7 @@ export default function CustomerPanel({
           }
         }
       } catch {}
-    }, 2500);
+    }, 1500);
     return () => clearInterval(poll);
   }, [accessStatus, gpsTrackedAfterApprove, slug, tableNumber, sessionToken]);
 
@@ -660,7 +660,7 @@ export default function CustomerPanel({
         Date.now() - coordsRef.current.timestamp < 45000;
 
       if (!isFreshCachedFix && gfEnabled) {
-        const fix = await captureStrictGPS({ timeoutMs: 8000, maxAccuracyMeters: gfMaxAcc });
+        const fix = await captureStrictGPS({ timeoutMs: 5500, maxAccuracyMeters: gfMaxAcc });
         lat = fix.lat;
         lng = fix.lng;
         accuracy = fix.accuracy;
@@ -824,19 +824,35 @@ export default function CustomerPanel({
       let locationTimestamp = Date.now();
 
       if (gfEnabled) {
-        // STEP 3: Always re-verify fresh High-Accuracy GPS at the exact moment "Place Order" is tapped
-        const fix = await captureStrictGPS({ timeoutMs: 10000, maxAccuracyMeters: gfMaxAcc });
-        customerLat = fix.lat;
-        customerLng = fix.lng;
-        customerAccuracy = fix.accuracy;
-        locationTimestamp = fix.timestamp || Date.now();
-        coordsRef.current = {
-          lat: fix.lat,
-          lng: fix.lng,
-          accuracy: fix.accuracy,
-          timestamp: locationTimestamp,
-          capturedAt: Date.now()
-        };
+        // STEP 3: Reuse continuous live watchPosition fix if <20s fresh & accurate, else capture fresh GPS immediately
+        const liveRef = coordsRef.current;
+        const hasFreshLiveFix =
+          liveRef?.lat != null &&
+          liveRef?.lng != null &&
+          liveRef?.timestamp &&
+          Date.now() - liveRef.timestamp < 20000 &&
+          Number(liveRef.accuracy) > 0 &&
+          Number(liveRef.accuracy) <= gfMaxAcc;
+
+        if (hasFreshLiveFix) {
+          customerLat = liveRef.lat;
+          customerLng = liveRef.lng;
+          customerAccuracy = liveRef.accuracy;
+          locationTimestamp = liveRef.timestamp;
+        } else {
+          const fix = await captureStrictGPS({ timeoutMs: 5500, maxAccuracyMeters: gfMaxAcc });
+          customerLat = fix.lat;
+          customerLng = fix.lng;
+          customerAccuracy = fix.accuracy;
+          locationTimestamp = fix.timestamp || Date.now();
+          coordsRef.current = {
+            lat: fix.lat,
+            lng: fix.lng,
+            accuracy: fix.accuracy,
+            timestamp: locationTimestamp,
+            capturedAt: Date.now()
+          };
+        }
 
         const localGeo = validateGeoCheck({
           restaurantLat: gfLat,

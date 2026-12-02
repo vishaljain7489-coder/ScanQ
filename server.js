@@ -201,7 +201,7 @@ let saasStore = loadStore();
 
 function saveStore() {
   try {
-    const payload = JSON.stringify(saasStore, null, 2);
+    const payload = JSON.stringify(saasStore);
     const tmpFile = `${STORE_FILE}.tmp`;
     fs.writeFileSync(tmpFile, payload, 'utf-8');
     try {
@@ -777,14 +777,16 @@ app.post('/api/table/:tableNumber/approve', (req, res) => {
   };
 
   saveStore();
-  broadcast(tenant.slug, 'table_access_decided', {
-    tableNumber: table,
-    status: 'approved',
-    sessionToken,
-    guestName,
-    passcode
-  });
   res.json({ ok: true, status: 'approved', tableNumber: table, sessionToken, passcode });
+  setImmediate(() => {
+    broadcast(tenant.slug, 'table_access_decided', {
+      tableNumber: table,
+      status: 'approved',
+      sessionToken,
+      guestName,
+      passcode
+    });
+  });
 });
 
 // Post-Approve Live GPS Track -> Verifies inside Map Circle and issues Random Code Box on Screen
@@ -1556,12 +1558,12 @@ app.post('/api/orders', (req, res) => {
   // Single-use code rotation while keeping active guest lock
   const nextSessionCode = rotateTableSession(tenant, Number(tableNumber), false);
   saveStore();
-  broadcast(tenant.slug, 'order_created', order);
   res.status(201).json({
     ...order,
     nextSessionCode,
     sessionToken: tenant.tableSessions[Number(tableNumber)]?.token
   });
+  setImmediate(() => broadcast(tenant.slug, 'order_created', order));
 });
 
 // Admin Incoming Order Approve / Deny (Kitchen shows only approved orders)
@@ -1574,9 +1576,11 @@ app.post('/api/orders/:id/approve', (req, res) => {
   order.approvedAt = new Date().toISOString();
   order.updatedAt = new Date().toISOString();
   saveStore();
-  broadcast(tenant.slug, 'order_approved', order);
-  broadcast(tenant.slug, 'order_updated', order);
   res.json(order);
+  setImmediate(() => {
+    broadcast(tenant.slug, 'order_approved', order);
+    broadcast(tenant.slug, 'order_updated', order);
+  });
 });
 
 app.post('/api/orders/:id/deny', (req, res) => {
@@ -1589,9 +1593,11 @@ app.post('/api/orders/:id/deny', (req, res) => {
   order.deniedAt = new Date().toISOString();
   order.updatedAt = new Date().toISOString();
   saveStore();
-  broadcast(tenant.slug, 'order_denied', order);
-  broadcast(tenant.slug, 'order_updated', order);
   res.json(order);
+  setImmediate(() => {
+    broadcast(tenant.slug, 'order_denied', order);
+    broadcast(tenant.slug, 'order_updated', order);
+  });
 });
 
 app.patch('/api/orders/:id/status', (req, res) => {
@@ -1605,8 +1611,8 @@ app.patch('/api/orders/:id/status', (req, res) => {
   order.updatedAt = new Date().toISOString();
 
   saveStore();
-  broadcast(tenant.slug, 'order_updated', order);
   res.json(order);
+  setImmediate(() => broadcast(tenant.slug, 'order_updated', order));
 });
 
 app.post('/api/orders/:id/confirm-payment', (req, res) => {
@@ -1620,9 +1626,11 @@ app.post('/api/orders/:id/confirm-payment', (req, res) => {
   // Release table session, clear timer & re-lock QR for next customer
   rotateTableSession(tenant, order.tableNumber, true);
   saveStore();
-  broadcast(tenant.slug, 'payment_confirmed', order);
-  broadcast(tenant.slug, 'table_released', { tableNumber: order.tableNumber, settled: true });
   res.json(order);
+  setImmediate(() => {
+    broadcast(tenant.slug, 'payment_confirmed', order);
+    broadcast(tenant.slug, 'table_released', { tableNumber: order.tableNumber, settled: true });
+  });
 });
 
 app.post('/api/orders/table/:tableNumber/confirm-all', (req, res) => {
@@ -1640,9 +1648,11 @@ app.post('/api/orders/table/:tableNumber/confirm-all', (req, res) => {
   // Release table session, clear timer & re-lock QR on settlement
   rotateTableSession(tenant, tableNum, true);
   saveStore();
-  broadcast(tenant.slug, 'payment_confirmed', { tableNumber: tableNum, updated });
-  broadcast(tenant.slug, 'table_released', { tableNumber: tableNum, settled: true });
   res.json({ ok: true, updatedCount: updated.length });
+  setImmediate(() => {
+    broadcast(tenant.slug, 'payment_confirmed', { tableNumber: tableNum, updated });
+    broadcast(tenant.slug, 'table_released', { tableNumber: tableNum, settled: true });
+  });
 });
 
 app.post('/api/service-requests', (req, res) => {
