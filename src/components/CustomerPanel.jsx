@@ -189,6 +189,8 @@ export default function CustomerPanel({
   const postGpsTriggeredRef = React.useRef(false);
 
   const gfEnabled = state?.hotel?.geoFence?.enabled !== false;
+  const gfMode = state?.hotel?.geoFence?.mode || 'circle';
+  const gfPolygon = state?.hotel?.geoFence?.polygonPoints || [];
   const gfLat = state?.hotel?.geoFence?.lat ?? null;
   const gfLng = state?.hotel?.geoFence?.lng ?? null;
   const gfRadius = Number(state?.hotel?.geoFence?.radiusMeters) || 100;
@@ -225,6 +227,8 @@ export default function CustomerPanel({
         restaurantLng: gfLng,
         radiusMeters: gfRadius,
         maxAccuracyMeters: gfMaxAcc,
+        mode: gfMode,
+        polygonPoints: gfPolygon,
         customerLat: coordsRef.current.lat,
         customerLng: coordsRef.current.lng,
         accuracy: coordsRef.current.accuracy,
@@ -859,6 +863,8 @@ export default function CustomerPanel({
           restaurantLng: gfLng,
           radiusMeters: gfRadius,
           maxAccuracyMeters: gfMaxAcc,
+          mode: gfMode,
+          polygonPoints: gfPolygon,
           customerLat,
           customerLng,
           accuracy: customerAccuracy,

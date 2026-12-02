@@ -5,7 +5,14 @@ import path from 'path';
 import crypto from 'crypto';
 import https from 'https';
 import { fileURLToPath } from 'url';
-import { haversineMeters, validateGeoCheck, clampRadiusMeters, isValidCoordinatePair } from './src/utils/geo.js';
+import {
+  haversineMeters,
+  validateGeoCheck,
+  clampRadiusMeters,
+  isValidCoordinatePair,
+  sanitizePolygonPoints,
+  getPolygonCentroid
+} from './src/utils/geo.js';
 
 const SIGNING_SECRET = process.env.SCANQ_SECRET || 'scanq-secure-hmac-key-2026';
 const SUPERADMIN_PASS = process.env.SUPERADMIN_PASS || 'Vishal@2026';
@@ -589,6 +596,8 @@ app.post('/api/table/request-access', (req, res) => {
       restaurantLng: gf.lng,
       radiusMeters: gf.radiusMeters || 100,
       maxAccuracyMeters: gf.maxAccuracyMeters || 100,
+      mode: gf.mode || 'circle',
+      polygonPoints: gf.polygonPoints || [],
       customerLat: latitude,
       customerLng: longitude,
       accuracy,
@@ -889,6 +898,8 @@ app.post('/api/table/confirm-gps-and-code', (req, res) => {
       restaurantLng: gf.lng,
       radiusMeters: gf.radiusMeters || 100,
       maxAccuracyMeters: gf.maxAccuracyMeters || 100,
+      mode: gf.mode || 'circle',
+      polygonPoints: gf.polygonPoints || [],
       customerLat: latitude,
       customerLng: longitude,
       accuracy,
@@ -1345,14 +1356,19 @@ app.put('/api/hotel', requireStaff(['admin']), (req, res) => {
   let sanitizedGeo = undefined;
   if (geoFence !== undefined) {
     const prevGeo = tenant.hotel?.geoFence || {};
-    const nextLat = geoFence.lat != null && geoFence.lat !== '' ? Number(geoFence.lat) : null;
-    const nextLng = geoFence.lng != null && geoFence.lng !== '' ? Number(geoFence.lng) : null;
-    const coordsValid = isValidCoordinatePair(nextLat, nextLng);
+    const cleanPoly = sanitizePolygonPoints(geoFence.polygonPoints ?? prevGeo.polygonPoints ?? []);
+    const mode = geoFence.mode === 'polygon' && cleanPoly.length >= 3 ? 'polygon' : 'circle';
+    const centroid = mode === 'polygon' ? getPolygonCentroid(cleanPoly) : null;
+    const rawLat = geoFence.lat != null && geoFence.lat !== '' ? Number(geoFence.lat) : centroid?.lat ?? null;
+    const rawLng = geoFence.lng != null && geoFence.lng !== '' ? Number(geoFence.lng) : centroid?.lng ?? null;
+    const coordsValid = isValidCoordinatePair(rawLat, rawLng);
     const nowIso = new Date().toISOString();
     sanitizedGeo = {
       enabled: geoFence.enabled !== false,
-      lat: coordsValid ? nextLat : null,
-      lng: coordsValid ? nextLng : null,
+      mode,
+      polygonPoints: cleanPoly,
+      lat: coordsValid ? rawLat : centroid?.lat ?? null,
+      lng: coordsValid ? rawLng : centroid?.lng ?? null,
       radiusMeters: clampRadiusMeters(geoFence.radiusMeters ?? prevGeo.radiusMeters, 100),
       maxAccuracyMeters: Math.max(30, Math.min(300, Number(geoFence.maxAccuracyMeters ?? prevGeo.maxAccuracyMeters ?? 100) || 100)),
       area: String(geoFence.area ?? prevGeo.area ?? '').trim().slice(0, 120),
@@ -1516,6 +1532,8 @@ app.post('/api/orders', (req, res) => {
       restaurantLng: gf.lng,
       radiusMeters: gf.radiusMeters || 100,
       maxAccuracyMeters: gf.maxAccuracyMeters || 100,
+      mode: gf.mode || 'circle',
+      polygonPoints: gf.polygonPoints || [],
       customerLat,
       customerLng,
       accuracy: customerAccuracy,

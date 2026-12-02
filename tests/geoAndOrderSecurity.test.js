@@ -31,6 +31,36 @@ test('Haversine unit tests: 0m, ~85m, ~25km, swapped/invalid coords', () => {
   assert.equal(clampRadiusMeters(2), 5);
   assert.equal(clampRadiusMeters(10), 10);
   assert.equal(clampRadiusMeters(9999), 200);
+
+  // Pin-to-Pin Polygon Geofence unit checks
+  const boxPoly = [
+    { lat: 28.6310, lng: 77.2160 },
+    { lat: 28.6310, lng: 77.2170 },
+    { lat: 28.6320, lng: 77.2170 },
+    { lat: 28.6320, lng: 77.2160 }
+  ];
+  const polyInside = validateGeoCheck({
+    mode: 'polygon',
+    polygonPoints: boxPoly,
+    customerLat: 28.6315,
+    customerLng: 77.2165,
+    accuracy: 10,
+    locationTimestamp: Date.now()
+  });
+  assert.equal(polyInside.ok, true);
+  assert.equal(polyInside.mode, 'polygon');
+
+  const polyOutside = validateGeoCheck({
+    mode: 'polygon',
+    polygonPoints: boxPoly,
+    customerLat: 28.6325,
+    customerLng: 77.2165,
+    accuracy: 10,
+    locationTimestamp: Date.now()
+  });
+  assert.equal(polyOutside.ok, false);
+  assert.equal(polyOutside.code, 'OUTSIDE_GEOFENCE');
+  assert.equal(polyOutside.mode, 'polygon');
 });
 
 test('validateGeoCheck rejects unconfigured, missing, poor-accuracy, stale, and outside coords', () => {

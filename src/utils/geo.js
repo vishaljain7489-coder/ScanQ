@@ -22,6 +22,82 @@ export function clampRadiusMeters(val, fallback = DEFAULT_RADIUS_METERS) {
   return Math.max(MIN_RADIUS_METERS, Math.min(MAX_RADIUS_METERS, Math.round(num)));
 }
 
+export function sanitizePolygonPoints(points) {
+  if (!Array.isArray(points)) return [];
+  return points
+    .filter((p) => p && isValidCoordinatePair(p.lat, p.lng))
+    .slice(0, 30)
+    .map((p) => ({
+      lat: Number(Number(p.lat).toFixed(6)),
+      lng: Number(Number(p.lng).toFixed(6))
+    }));
+}
+
+export function getPolygonCentroid(points) {
+  const clean = sanitizePolygonPoints(points);
+  if (clean.length === 0) return null;
+  const sum = clean.reduce(
+    (acc, p) => ({ lat: acc.lat + p.lat, lng: acc.lng + p.lng }),
+    { lat: 0, lng: 0 }
+  );
+  return {
+    lat: Number((sum.lat / clean.length).toFixed(6)),
+    lng: Number((sum.lng / clean.length).toFixed(6))
+  };
+}
+
+/**
+ * Ray-casting point-in-polygon check for GPS coordinates.
+ */
+export function isPointInPolygon(lat, lng, polygonPoints) {
+  if (!isValidCoordinatePair(lat, lng)) return false;
+  const poly = sanitizePolygonPoints(polygonPoints);
+  if (poly.length < 3) return false;
+  const x = Number(lng);
+  const y = Number(lat);
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i].lng;
+    const yi = poly[i].lat;
+    const xj = poly[j].lng;
+    const yj = poly[j].lat;
+    const intersect = yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi || 1e-12) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+/**
+ * Shortest distance in meters from (lat, lng) to any boundary edge of polygonPoints.
+ */
+export function distanceToPolygonMeters(lat, lng, polygonPoints) {
+  if (!isValidCoordinatePair(lat, lng)) return null;
+  const poly = sanitizePolygonPoints(polygonPoints);
+  if (poly.length < 3) return null;
+  const pLat = Number(lat);
+  const pLng = Number(lng);
+  const cosLat = Math.cos((pLat * Math.PI) / 180) || 1;
+  let minMeters = Infinity;
+
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    const ax = (a.lng - pLng) * cosLat;
+    const ay = a.lat - pLat;
+    const bx = (b.lng - pLng) * cosLat;
+    const by = b.lat - pLat;
+    const dx = bx - ax;
+    const dy = by - ay;
+    const lenSq = dx * dx + dy * dy;
+    const t = lenSq > 0 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / lenSq)) : 0;
+    const projLat = a.lat + t * (b.lat - a.lat);
+    const projLng = a.lng + t * (b.lng - a.lng);
+    const d = haversineMeters(pLat, pLng, projLat, projLng);
+    if (d !== null && d < minMeters) minMeters = d;
+  }
+  return Number.isFinite(minMeters) ? minMeters : null;
+}
+
 /**
  * Great-circle Haversine distance in meters between (lat1, lon1) and (lat2, lon2).
  * Always uses decimal degrees converted to radians and Earth radius = 6,371,000 m.
@@ -58,6 +134,8 @@ export function validateGeoCheck({
   restaurantLng,
   radiusMeters = DEFAULT_RADIUS_METERS,
   maxAccuracyMeters = DEFAULT_MAX_ACCURACY_METERS,
+  mode = 'circle',
+  polygonPoints = [],
   customerLat,
   customerLng,
   accuracy,
@@ -65,7 +143,13 @@ export function validateGeoCheck({
   now = Date.now(),
   maxAgeMs = MAX_LOCATION_AGE_MS
 }) {
-  if (!isValidCoordinatePair(restaurantLat, restaurantLng)) {
+  const cleanPoly = sanitizePolygonPoints(polygonPoints);
+  const isPolygon = mode === 'polygon' && cleanPoly.length >= 3;
+  const centroid = isPolygon ? getPolygonCentroid(cleanPoly) : null;
+  const refLat = isValidCoordinatePair(restaurantLat, restaurantLng) ? Number(restaurantLat) : centroid?.lat;
+  const refLng = isValidCoordinatePair(restaurantLat, restaurantLng) ? Number(restaurantLng) : centroid?.lng;
+
+  if (!isPolygon && !isValidCoordinatePair(refLat, refLng)) {
     return {
       ok: false,
       code: 'RESTAURANT_LOCATION_NOT_SET',
@@ -124,7 +208,43 @@ export function validateGeoCheck({
   }
 
   const allowedRadius = clampRadiusMeters(radiusMeters, DEFAULT_RADIUS_METERS);
-  const rawDist = haversineMeters(restaurantLat, restaurantLng, customerLat, customerLng);
+  if (isPolygon) {
+    const inside = isPointInPolygon(customerLat, customerLng, cleanPoly);
+    const edgeDistRaw = distanceToPolygonMeters(customerLat, customerLng, cleanPoly);
+    const edgeDist = edgeDistRaw !== null ? Math.round(edgeDistRaw) : 0;
+    const centerDistRaw = isValidCoordinatePair(refLat, refLng)
+      ? haversineMeters(refLat, refLng, customerLat, customerLng)
+      : edgeDist;
+    const distanceMeters = Math.round(centerDistRaw ?? edgeDist);
+
+    if (!inside) {
+      return {
+        ok: false,
+        code: 'OUTSIDE_GEOFENCE',
+        outsideFence: true,
+        mode: 'polygon',
+        distanceMeters: edgeDist,
+        allowedRadius: 0,
+        accuracyMeters: Math.round(acc),
+        error: `You are outside the restaurant boundary (${edgeDist}m outside zone). Ordering is only available inside the restaurant.`
+      };
+    }
+
+    const isAccuracySuspicious = Math.round(acc) >= Math.round(allowedAcc * 0.75);
+    return {
+      ok: true,
+      mode: 'polygon',
+      distanceMeters,
+      allowedRadius: 0,
+      accuracyMeters: Math.round(acc),
+      isEdgeSuspicious: false,
+      isAccuracySuspicious,
+      suspicious: isAccuracySuspicious,
+      suspiciousReason: isAccuracySuspicious ? `Low GPS accuracy (±${Math.round(acc)}m)` : ''
+    };
+  }
+
+  const rawDist = haversineMeters(refLat, refLng, customerLat, customerLng);
   if (rawDist === null || !Number.isFinite(rawDist)) {
     return {
       ok: false,

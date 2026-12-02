@@ -995,9 +995,11 @@ export default function AdminPanel({
                   Live Tables (Red = Payment Due • Green = Paid)
                 </h2>
                 <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                  {hotel.geoFence?.lat
-                    ? `🟢 Map Circle Active: ${hotel.geoFence.radiusMeters || 100}m around restaurant`
-                    : '⚠️ Set your restaurant location on Map to block outside fake orders'}
+                  {hotel.geoFence?.mode === 'polygon' && (hotel.geoFence?.polygonPoints?.length || 0) >= 3
+                    ? `🟢 Pin-to-Pin Area Active: ${hotel.geoFence.polygonPoints.length} corner pins`
+                    : hotel.geoFence?.lat
+                      ? `🟢 Map Circle Active: ${hotel.geoFence.radiusMeters || 100}m around restaurant`
+                      : '⚠️ Set your restaurant location on Map to block outside fake orders'}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -1019,7 +1021,11 @@ export default function AdminPanel({
                   className="flex items-center gap-1.5 rounded-xl bg-orange-500 px-3 py-1.5 text-[11px] font-extrabold text-white shadow-xs hover:bg-orange-600 transition"
                 >
                   <Map className="h-3.5 w-3.5" />
-                  {hotel.geoFence?.lat ? `Map Circle (${hotel.geoFence.radiusMeters || 100}m)` : 'Set Map Circle 📍'}
+                  {hotel.geoFence?.mode === 'polygon' && (hotel.geoFence?.polygonPoints?.length || 0) >= 3
+                    ? `Pin Area (${hotel.geoFence.polygonPoints.length} pins)`
+                    : hotel.geoFence?.lat
+                      ? `Map Circle (${hotel.geoFence.radiusMeters || 100}m)`
+                      : 'Set Map Zone 📍'}
                 </button>
               </div>
             </div>
@@ -1694,10 +1700,13 @@ export default function AdminPanel({
                     />
                   </div>
 
-                  {/* Active Circle Banner */}
+                  {/* Active Zone Banner */}
                   {(hotelForm || hotel).geoFence?.lat ? (
                     <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-2.5 text-[11px] font-extrabold text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300">
-                      🟢 MAP CIRCLE ACTIVE: Orders beyond {(hotelForm || hotel).geoFence?.radiusMeters || 100}m are BLOCKED &amp; Tracked.
+                      {(hotelForm || hotel).geoFence?.mode === 'polygon' &&
+                      ((hotelForm || hotel).geoFence?.polygonPoints?.length || 0) >= 3
+                        ? `🟢 PIN-TO-PIN AREA ACTIVE: ${(hotelForm || hotel).geoFence.polygonPoints.length} corner pins — orders outside this exact boundary are BLOCKED.`
+                        : `🟢 MAP CIRCLE ACTIVE: Orders beyond ${(hotelForm || hotel).geoFence?.radiusMeters || 100}m are BLOCKED & Tracked.`}
                       {((hotelForm || hotel).geoFence?.area || (hotelForm || hotel).geoFence?.city || (hotelForm || hotel).geoFence?.pincode) && (
                         <div className="mt-1 text-[11px] font-bold text-emerald-900 dark:text-emerald-200">
                           🇮🇳 {[
@@ -2037,6 +2046,8 @@ export default function AdminPanel({
         initialLat={(hotelForm || hotel).geoFence?.lat}
         initialLng={(hotelForm || hotel).geoFence?.lng}
         initialRadius={(hotelForm || hotel).geoFence?.radiusMeters || 100}
+        initialMode={(hotelForm || hotel).geoFence?.mode || 'circle'}
+        initialPolygon={(hotelForm || hotel).geoFence?.polygonPoints || []}
         initialAddress={{
           area: (hotelForm || hotel).geoFence?.area || '',
           city: (hotelForm || hotel).geoFence?.city || '',
@@ -2048,6 +2059,8 @@ export default function AdminPanel({
           const nextGeo = {
             ...((hotelForm || hotel).geoFence || {}),
             enabled: true,
+            mode: geoData.mode === 'polygon' ? 'polygon' : 'circle',
+            polygonPoints: Array.isArray(geoData.polygonPoints) ? geoData.polygonPoints : [],
             lat: Number(geoData.lat),
             lng: Number(geoData.lng),
             radiusMeters: Number(geoData.radiusMeters),
@@ -2062,7 +2075,9 @@ export default function AdminPanel({
           setHotelForm({ ...(hotelForm || hotel), geoFence: savedHotel?.geoFence || nextGeo });
           const placeLabel = [nextGeo.area, nextGeo.city, nextGeo.pincode].filter(Boolean).join(', ');
           setGeoStatusMsg(
-            `✅ Saved${placeLabel ? ` (${placeLabel})` : ''}! Lat: ${Number(nextGeo.lat).toFixed(5)}, Lng: ${Number(nextGeo.lng).toFixed(5)}, Radius: ${nextGeo.radiusMeters}m`
+            nextGeo.mode === 'polygon'
+              ? `✅ Saved Pin-to-Pin Area (${nextGeo.polygonPoints.length} pins)${placeLabel ? ` (${placeLabel})` : ''}!`
+              : `✅ Saved${placeLabel ? ` (${placeLabel})` : ''}! Lat: ${Number(nextGeo.lat).toFixed(5)}, Lng: ${Number(nextGeo.lng).toFixed(5)}, Radius: ${nextGeo.radiusMeters}m`
           );
         }}
       />

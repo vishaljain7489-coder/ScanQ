@@ -1,8 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { X, Navigation, Check, MapPin, Shield, Search } from 'lucide-react';
+import { X, Navigation, Check, MapPin, Shield, Search, Undo2, Trash2 } from 'lucide-react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { clampRadiusMeters, MIN_RADIUS_METERS, MAX_RADIUS_METERS } from '../utils/geo';
+import {
+  clampRadiusMeters,
+  MIN_RADIUS_METERS,
+  MAX_RADIUS_METERS,
+  sanitizePolygonPoints,
+  getPolygonCentroid
+} from '../utils/geo';
 
 const INDIAN_STATES = [
   'Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar', 'Chhattisgarh', 'Delhi',
@@ -19,6 +25,8 @@ export default function GeoFenceMapModal({
   initialLat,
   initialLng,
   initialRadius = 100,
+  initialMode = 'circle',
+  initialPolygon = [],
   initialAddress = null,
   hotelName = 'Hotel',
   onSave
@@ -27,7 +35,12 @@ export default function GeoFenceMapModal({
   const mapInstanceRef = useRef(null);
   const markerRef = useRef(null);
   const circleRef = useRef(null);
+  const polyLayerRef = useRef(null);
+  const polyMarkersRef = useRef([]);
+  const modeRef = useRef(initialMode === 'polygon' ? 'polygon' : 'circle');
 
+  const [mode, setMode] = useState(() => (initialMode === 'polygon' ? 'polygon' : 'circle'));
+  const [polygonPoints, setPolygonPoints] = useState(() => sanitizePolygonPoints(initialPolygon));
   const [lat, setLat] = useState(() => (initialLat != null ? Number(initialLat) : 26.9124));
   const [lng, setLng] = useState(() => (initialLng != null ? Number(initialLng) : 75.7873));
   const [radius, setRadius] = useState(() => clampRadiusMeters(initialRadius, 100));
@@ -71,6 +84,78 @@ export default function GeoFenceMapModal({
     });
   };
 
+  const createVertexIcon = (num) => {
+    return L.divIcon({
+      className: 'custom-poly-pin',
+      html: `<div style="display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:9999px;background:#ea580c;color:#fff;font-size:11px;font-weight:800;border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,0.35);">${num}</div>`,
+      iconSize: [24, 24],
+      iconAnchor: [12, 12]
+    });
+  };
+
+  const renderOverlayLayers = (targetMode, pts) => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+
+    // Clear previous polygon & corner pins
+    if (polyLayerRef.current) {
+      map.removeLayer(polyLayerRef.current);
+      polyLayerRef.current = null;
+    }
+    polyMarkersRef.current.forEach((m) => map.removeLayer(m));
+    polyMarkersRef.current = [];
+
+    if (targetMode === 'polygon') {
+      if (markerRef.current && map.hasLayer(markerRef.current)) map.removeLayer(markerRef.current);
+      if (circleRef.current && map.hasLayer(circleRef.current)) map.removeLayer(circleRef.current);
+
+      const latLngs = pts.map((p) => [p.lat, p.lng]);
+      if (latLngs.length >= 3) {
+        polyLayerRef.current = L.polygon(latLngs, {
+          color: '#ea580c',
+          weight: 2.5,
+          fillColor: '#f97316',
+          fillOpacity: 0.24,
+          dashArray: '5, 5'
+        }).addTo(map);
+      } else if (latLngs.length === 2) {
+        polyLayerRef.current = L.polyline(latLngs, {
+          color: '#ea580c',
+          weight: 2.5,
+          dashArray: '5, 5'
+        }).addTo(map);
+      }
+
+      pts.forEach((pt, idx) => {
+        const vMarker = L.marker([pt.lat, pt.lng], {
+          icon: createVertexIcon(idx + 1),
+          draggable: true
+        }).addTo(map);
+        vMarker.on('dragend', () => {
+          const pos = vMarker.getLatLng();
+          setPolygonPoints((prev) =>
+            prev.map((item, i) =>
+              i === idx
+                ? { lat: Number(pos.lat.toFixed(6)), lng: Number(pos.lng.toFixed(6)) }
+                : item
+            )
+          );
+        });
+        polyMarkersRef.current.push(vMarker);
+      });
+    } else {
+      if (markerRef.current && !map.hasLayer(markerRef.current)) markerRef.current.addTo(map);
+      if (circleRef.current && !map.hasLayer(circleRef.current)) circleRef.current.addTo(map);
+    }
+  };
+
+  useEffect(() => {
+    modeRef.current = mode;
+    if (isOpen && mapInstanceRef.current) {
+      renderOverlayLayers(mode, polygonPoints);
+    }
+  }, [mode, polygonPoints, isOpen]);
+
   useEffect(() => {
     if (!isOpen) {
       if (mapInstanceRef.current) {
@@ -78,9 +163,17 @@ export default function GeoFenceMapModal({
         mapInstanceRef.current = null;
         markerRef.current = null;
         circleRef.current = null;
+        polyLayerRef.current = null;
+        polyMarkersRef.current = [];
       }
       return;
     }
+
+    const nextMode = initialMode === 'polygon' ? 'polygon' : 'circle';
+    const nextPoly = sanitizePolygonPoints(initialPolygon);
+    modeRef.current = nextMode;
+    setMode(nextMode);
+    setPolygonPoints(nextPoly);
 
     const nextLat = initialLat != null ? Number(initialLat) : lat;
     const nextLng = initialLng != null ? Number(initialLng) : lng;
@@ -146,10 +239,17 @@ export default function GeoFenceMapModal({
           dashArray: '4, 4'
         }).addTo(map);
 
-        // Click on map moves marker & circle
+        // Click on map: add corner pin in polygon mode OR move center pin in circle mode
         map.on('click', (e) => {
           const newLat = Number(e.latlng.lat.toFixed(6));
           const newLng = Number(e.latlng.lng.toFixed(6));
+          if (modeRef.current === 'polygon') {
+            setPolygonPoints((prev) => {
+              if (prev.length >= 30) return prev;
+              return [...prev, { lat: newLat, lng: newLng }];
+            });
+            return;
+          }
           setLat(newLat);
           setLng(newLng);
           setManualLatInput(String(newLat));
@@ -173,6 +273,7 @@ export default function GeoFenceMapModal({
         mapInstanceRef.current = map;
         markerRef.current = marker;
         circleRef.current = circle;
+        renderOverlayLayers(nextMode, nextPoly);
         resizeTimer = setTimeout(() => {
           if (mapInstanceRef.current) mapInstanceRef.current.invalidateSize();
         }, 180);
@@ -384,9 +485,17 @@ export default function GeoFenceMapModal({
 
   const handleSave = () => {
     const cleanRadius = clampRadiusMeters(radius, 100);
+    const cleanPoly = sanitizePolygonPoints(polygonPoints);
+    if (mode === 'polygon' && cleanPoly.length < 3) {
+      setStatusMsg('⚠️ Pin-to-Pin Area mein kam se kam 3 corner pins map par click karke lagayein!');
+      return;
+    }
+    const centroid = mode === 'polygon' ? getPolygonCentroid(cleanPoly) : null;
     onSave({
-      lat: Number(lat),
-      lng: Number(lng),
+      mode: mode === 'polygon' ? 'polygon' : 'circle',
+      polygonPoints: cleanPoly,
+      lat: centroid ? centroid.lat : Number(lat),
+      lng: centroid ? centroid.lng : Number(lng),
       radiusMeters: cleanRadius,
       area: area.trim(),
       city: city.trim(),
@@ -472,6 +581,58 @@ export default function GeoFenceMapModal({
               ))}
             </div>
           )}
+
+          {/* Geo-Fence Shape Mode Switcher */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+            <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 dark:border-white/15 dark:bg-[#1C1C24]">
+              <button
+                type="button"
+                onClick={() => setMode('circle')}
+                className={`rounded-lg px-3 py-1 text-[11px] font-extrabold transition ${
+                  mode === 'circle'
+                    ? 'bg-orange-500 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
+                }`}
+              >
+                ⭕ Circle Zone (5–200m)
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode('polygon')}
+                className={`rounded-lg px-3 py-1 text-[11px] font-extrabold transition ${
+                  mode === 'polygon'
+                    ? 'bg-orange-500 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
+                }`}
+              >
+                📐 Pin-to-Pin Custom Area
+              </button>
+            </div>
+
+            {mode === 'polygon' && (
+              <div className="flex items-center gap-1.5">
+                <span className="rounded-lg bg-orange-100 px-2 py-1 text-[10px] font-extrabold text-orange-900 dark:bg-orange-500/20 dark:text-orange-300">
+                  Pins: {polygonPoints.length} {polygonPoints.length < 3 ? '(Min 3)' : '✅'}
+                </span>
+                <button
+                  type="button"
+                  disabled={polygonPoints.length === 0}
+                  onClick={() => setPolygonPoints((prev) => prev.slice(0, -1))}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-40 dark:border-white/15 dark:bg-white/10 dark:text-slate-200"
+                >
+                  <Undo2 className="h-3 w-3" /> Undo Pin
+                </button>
+                <button
+                  type="button"
+                  disabled={polygonPoints.length === 0}
+                  onClick={() => setPolygonPoints([])}
+                  className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-bold text-red-700 hover:bg-red-100 disabled:opacity-40 dark:border-red-500/30 dark:bg-red-500/15 dark:text-red-300"
+                >
+                  <Trash2 className="h-3 w-3" /> Clear
+                </button>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Map Container */}
@@ -490,7 +651,9 @@ export default function GeoFenceMapModal({
           {/* Map Tip Banner */}
           <div className="absolute bottom-2 left-2 right-12 z-10 pointer-events-none">
             <div className="inline-block rounded-lg bg-black/75 px-2.5 py-1 text-[11px] font-semibold text-white shadow-md backdrop-blur-xs">
-              💡 Tip: Click anywhere on the map or drag the 🏨 pin to move your hotel center.
+              {mode === 'polygon'
+                ? '📐 Pin-to-Pin Mode: Map par click karke corner pins drop karein (yahan se wahan tak). Pin drag karke adjust bhi kar sakte hain!'
+                : '💡 Tip: Click anywhere on the map or drag the 🏨 pin to move your hotel center.'}
             </div>
           </div>
         </div>
@@ -591,44 +754,53 @@ export default function GeoFenceMapModal({
             </div>
           )}
 
-          {/* Slider and Presets */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-300">
-              <span>Adjust Radius (दायरा बढ़ाएं / घटाएं):</span>
-              <span className="text-orange-600 font-extrabold dark:text-orange-400">{radius} meters</span>
+          {/* Slider and Presets (Circle Mode) OR Pin-to-Pin Summary (Polygon Mode) */}
+          {mode === 'polygon' ? (
+            <div className="rounded-xl border border-orange-200 bg-orange-50/70 p-2.5 text-[11px] font-bold text-orange-950 dark:border-orange-500/30 dark:bg-orange-500/10 dark:text-orange-200">
+              📐 Custom Pin-to-Pin Boundary: <strong>{polygonPoints.length}</strong> corner pins placed.
+              {polygonPoints.length < 3
+                ? ' Map par kam se kam 3 points click karke apna exact area select karein.'
+                : ' Ab sirf is drawn boundary ke andar baithe customers hi order kar payenge!'}
             </div>
-            <input
-              type="range"
-              min={MIN_RADIUS_METERS}
-              max={MAX_RADIUS_METERS}
-              step="5"
-              value={radius}
-              onChange={(e) => handleRadiusChange(e.target.value)}
-              className="w-full accent-orange-500 h-2 bg-slate-200 rounded-lg cursor-pointer dark:bg-white/15"
-            />
-            <div className="flex flex-wrap gap-1.5 pt-1">
-              {[
-                { label: '5m (Counter)', val: 5 },
-                { label: '15m (Small Cafe)', val: 15 },
-                { label: '50m (Standard Hotel)', val: 50 },
-                { label: '100m (Medium Resto)', val: 100 },
-                { label: '200m (Large Garden)', val: 200 }
-              ].map((p) => (
-                <button
-                  key={p.val}
-                  type="button"
-                  onClick={() => handleRadiusChange(p.val)}
-                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold transition ${
-                    radius === p.val
-                      ? 'bg-orange-500 text-white'
-                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-white/10 dark:text-slate-300 dark:hover:bg-white/20'
-                  }`}
-                >
-                  {p.label}
-                </button>
-              ))}
+          ) : (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-300">
+                <span>Adjust Radius (दायरा बढ़ाएं / घटाएं):</span>
+                <span className="text-orange-600 font-extrabold dark:text-orange-400">{radius} meters</span>
+              </div>
+              <input
+                type="range"
+                min={MIN_RADIUS_METERS}
+                max={MAX_RADIUS_METERS}
+                step="5"
+                value={radius}
+                onChange={(e) => handleRadiusChange(e.target.value)}
+                className="w-full accent-orange-500 h-2 bg-slate-200 rounded-lg cursor-pointer dark:bg-white/15"
+              />
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {[
+                  { label: '5m (Counter)', val: 5 },
+                  { label: '15m (Small Cafe)', val: 15 },
+                  { label: '50m (Standard Hotel)', val: 50 },
+                  { label: '100m (Medium Resto)', val: 100 },
+                  { label: '200m (Large Garden)', val: 200 }
+                ].map((p) => (
+                  <button
+                    key={p.val}
+                    type="button"
+                    onClick={() => handleRadiusChange(p.val)}
+                    className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold transition ${
+                      radius === p.val
+                        ? 'bg-orange-500 text-white'
+                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-white/10 dark:text-slate-300 dark:hover:bg-white/20'
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Action Buttons */}
           <div className="flex items-center justify-end gap-2.5 pt-1">
@@ -645,7 +817,9 @@ export default function GeoFenceMapModal({
               className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-5 py-2 text-xs font-extrabold text-white shadow-md hover:bg-emerald-700 active:scale-95 transition"
             >
               <Check className="h-4 w-4" />
-              Save Boundary Circle ({radius}m)
+              {mode === 'polygon'
+                ? `Save Custom Area (${polygonPoints.length} pins)`
+                : `Save Boundary Circle (${radius}m)`}
             </button>
           </div>
         </div>
