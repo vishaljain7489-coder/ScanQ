@@ -1,7 +1,7 @@
 export const EARTH_RADIUS_METERS = 6371000;
 export const DEFAULT_RADIUS_METERS = 100;
-export const MIN_RADIUS_METERS = 30;
-export const MAX_RADIUS_METERS = 500;
+export const MIN_RADIUS_METERS = 5;
+export const MAX_RADIUS_METERS = 200;
 export const DEFAULT_MAX_ACCURACY_METERS = 100;
 export const MAX_LOCATION_AGE_MS = 60000;
 

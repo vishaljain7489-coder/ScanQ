@@ -28,8 +28,9 @@ test('Haversine unit tests: 0m, ~85m, ~25km, swapped/invalid coords', () => {
 
   assert.equal(haversineMeters(null, REST_LNG, REST_LAT, REST_LNG), null);
   assert.equal(haversineMeters(0, 0, REST_LAT, REST_LNG), null);
-  assert.equal(clampRadiusMeters(10), 30);
-  assert.equal(clampRadiusMeters(9999), 500);
+  assert.equal(clampRadiusMeters(2), 5);
+  assert.equal(clampRadiusMeters(10), 10);
+  assert.equal(clampRadiusMeters(9999), 200);
 });
 
 test('validateGeoCheck rejects unconfigured, missing, poor-accuracy, stale, and outside coords', () => {

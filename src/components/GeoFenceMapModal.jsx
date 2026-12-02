@@ -72,16 +72,29 @@ export default function GeoFenceMapModal({
   };
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      if (mapInstanceRef.current) {
+        mapInstanceRef.current.remove();
+        mapInstanceRef.current = null;
+        markerRef.current = null;
+        circleRef.current = null;
+      }
+      return;
+    }
+
+    const nextLat = initialLat != null ? Number(initialLat) : lat;
+    const nextLng = initialLng != null ? Number(initialLng) : lng;
+    const nextRadius = initialRadius != null ? clampRadiusMeters(initialRadius, 100) : clampRadiusMeters(radius, 100);
+
     if (initialLat != null) {
-      setLat(Number(initialLat));
-      setManualLatInput(String(Number(initialLat).toFixed(6)));
+      setLat(nextLat);
+      setManualLatInput(String(nextLat.toFixed(6)));
     }
     if (initialLng != null) {
-      setLng(Number(initialLng));
-      setManualLngInput(String(Number(initialLng).toFixed(6)));
+      setLng(nextLng);
+      setManualLngInput(String(nextLng.toFixed(6)));
     }
-    if (initialRadius != null) setRadius(clampRadiusMeters(initialRadius, 100));
+    setRadius(nextRadius);
     if (initialAddress) {
       if (initialAddress.area !== undefined) setArea(initialAddress.area || '');
       if (initialAddress.city !== undefined) setCity(initialAddress.city || '');
@@ -89,16 +102,21 @@ export default function GeoFenceMapModal({
       if (initialAddress.pincode !== undefined) setPincode(initialAddress.pincode || '');
     }
 
-    // Small delay to ensure modal DOM is mounted and has dimensions
+    // Wait for modal DOM mount, then attach Leaflet map cleanly
+    let resizeTimer = null;
     const timer = setTimeout(() => {
       if (!mapContainerRef.current) return;
 
-      const defaultLat = initialLat || lat;
-      const defaultLng = initialLng || lng;
+      if (mapInstanceRef.current && mapInstanceRef.current.getContainer() !== mapContainerRef.current) {
+        mapInstanceRef.current.remove();
+        mapInstanceRef.current = null;
+        markerRef.current = null;
+        circleRef.current = null;
+      }
 
       if (!mapInstanceRef.current) {
         const map = L.map(mapContainerRef.current, {
-          center: [defaultLat, defaultLng],
+          center: [nextLat, nextLng],
           zoom: 18,
           zoomControl: false
         });
@@ -111,7 +129,7 @@ export default function GeoFenceMapModal({
         L.control.zoom({ position: 'bottomright' }).addTo(map);
 
         // Marker
-        const marker = L.marker([defaultLat, defaultLng], {
+        const marker = L.marker([nextLat, nextLng], {
           icon: createHotelPinIcon(),
           draggable: true
         }).addTo(map);
@@ -119,8 +137,8 @@ export default function GeoFenceMapModal({
         marker.bindPopup(`<b>${hotelName}</b><br/>Center Location`).openPopup();
 
         // Circle
-        const circle = L.circle([defaultLat, defaultLng], {
-          radius: radius,
+        const circle = L.circle([nextLat, nextLng], {
+          radius: nextRadius,
           color: '#ea580c',
           weight: 2,
           fillColor: '#f97316',
@@ -134,6 +152,8 @@ export default function GeoFenceMapModal({
           const newLng = Number(e.latlng.lng.toFixed(6));
           setLat(newLat);
           setLng(newLng);
+          setManualLatInput(String(newLat));
+          setManualLngInput(String(newLng));
           marker.setLatLng([newLat, newLng]);
           circle.setLatLng([newLat, newLng]);
         });
@@ -145,23 +165,25 @@ export default function GeoFenceMapModal({
           const newLng = Number(pos.lng.toFixed(6));
           setLat(newLat);
           setLng(newLng);
+          setManualLatInput(String(newLat));
+          setManualLngInput(String(newLng));
           circle.setLatLng([newLat, newLng]);
         });
 
         mapInstanceRef.current = map;
         markerRef.current = marker;
         circleRef.current = circle;
+        resizeTimer = setTimeout(() => {
+          if (mapInstanceRef.current) mapInstanceRef.current.invalidateSize();
+        }, 180);
       } else {
         const map = mapInstanceRef.current;
-        const targetLat = initialLat ?? lat;
-        const targetLng = initialLng ?? lng;
-        const targetRad = Number(initialRadius || radius || 100);
         map.invalidateSize();
-        map.setView([targetLat, targetLng], 18);
-        if (markerRef.current) markerRef.current.setLatLng([targetLat, targetLng]);
+        map.setView([nextLat, nextLng], 18);
+        if (markerRef.current) markerRef.current.setLatLng([nextLat, nextLng]);
         if (circleRef.current) {
-          circleRef.current.setLatLng([targetLat, targetLng]);
-          circleRef.current.setRadius(targetRad);
+          circleRef.current.setLatLng([nextLat, nextLng]);
+          circleRef.current.setRadius(nextRadius);
         }
       }
 
@@ -173,6 +195,7 @@ export default function GeoFenceMapModal({
 
     return () => {
       clearTimeout(timer);
+      if (resizeTimer) clearTimeout(resizeTimer);
     };
   }, [isOpen]);
 
@@ -186,7 +209,7 @@ export default function GeoFenceMapModal({
     };
   }, []);
 
-  // Update circle radius in real time as slider/preset changes (30-500m range)
+  // Update circle radius in real time as slider/preset changes (5-200m range)
   const handleRadiusChange = (newRadius) => {
     const val = clampRadiusMeters(newRadius, 100);
     setRadius(val);
@@ -585,11 +608,11 @@ export default function GeoFenceMapModal({
             />
             <div className="flex flex-wrap gap-1.5 pt-1">
               {[
-                { label: '30m (Small Cafe)', val: 30 },
+                { label: '5m (Counter)', val: 5 },
+                { label: '15m (Small Cafe)', val: 15 },
                 { label: '50m (Standard Hotel)', val: 50 },
                 { label: '100m (Medium Resto)', val: 100 },
-                { label: '200m (Large Garden)', val: 200 },
-                { label: '500m (Resort)', val: 500 }
+                { label: '200m (Large Garden)', val: 200 }
               ].map((p) => (
                 <button
                   key={p.val}
