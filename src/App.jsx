@@ -113,6 +113,7 @@ export default function App() {
         resolveServiceRequest={scanq.resolveServiceRequest}
         deleteOrder={scanq.deleteOrder}
         blockTableSession={scanq.blockTableSession}
+        restoreHisab={scanq.restoreHisab}
         lastEvent={lastEvent}
       />
     );

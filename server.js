@@ -194,11 +194,21 @@ function loadStore() {
 let saasStore = loadStore();
 
 function saveStore() {
-  const payload = JSON.stringify(saasStore, null, 2);
-  const tmpFile = `${STORE_FILE}.tmp`;
-  fs.writeFileSync(tmpFile, payload, 'utf-8');
-  fs.renameSync(tmpFile, STORE_FILE);
-  fs.writeFileSync(BACKUP_FILE, payload, 'utf-8');
+  try {
+    const payload = JSON.stringify(saasStore, null, 2);
+    const tmpFile = `${STORE_FILE}.tmp`;
+    fs.writeFileSync(tmpFile, payload, 'utf-8');
+    try {
+      fs.renameSync(tmpFile, STORE_FILE);
+    } catch {
+      fs.writeFileSync(STORE_FILE, payload, 'utf-8');
+    }
+    try {
+      fs.writeFileSync(BACKUP_FILE, payload, 'utf-8');
+    } catch {}
+  } catch (err) {
+    console.error('saveStore error:', err?.message || err);
+  }
 }
 
 function isSubscriptionActive(sub) {
@@ -1439,7 +1449,10 @@ app.post('/api/orders', (req, res) => {
   const total = subtotal + gstAmount;
 
   const fullNote = [customerNote.trim(), cookingNotes.trim()].filter(Boolean).join(' | ');
-  const nextOrderNum = tenant.orders.length + (tenant.recycleBin?.length || 0) + 101;
+  const allNums = [...(tenant.orders || []), ...(tenant.recycleBin || [])]
+    .map((o) => Number(String(o.id || '').replace(/^SQ-/i, '')))
+    .filter((n) => Number.isFinite(n));
+  const nextOrderNum = Math.max(100, ...allNums) + 1;
 
   const order = {
     id: `SQ-${nextOrderNum}`,

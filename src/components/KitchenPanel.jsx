@@ -13,6 +13,7 @@ export default function KitchenPanel({
   resolveServiceRequest,
   deleteOrder,
   blockTableSession,
+  restoreHisab,
   lastEvent
 }) {
   const [unlocked, setUnlocked] = useState(
@@ -51,6 +52,8 @@ export default function KitchenPanel({
     });
   };
   const [filter, setFilter] = useState('active');
+  const [kitchenNotice, setKitchenNotice] = useState(null);
+  const autoRestoredRef = React.useRef(false);
   const [exitModalOpen, setExitModalOpen] = useState(false);
   const [exitPin, setExitPin] = useState('');
   const [exitError, setExitError] = useState('');
@@ -106,6 +109,35 @@ export default function KitchenPanel({
     }
   }, [lastEvent, soundOn]);
 
+  // Cache orders in browser & auto-restore if free server container restarted blank
+  React.useEffect(() => {
+    if (typeof window === 'undefined' || !state) return;
+    const key = `scanq_hisab_${slug}`;
+    const ordersList = state.orders || [];
+    const expList = state.expenses || [];
+    const binLen = state.recycleBin?.length || 0;
+    try {
+      if (ordersList.length > 0 || expList.length > 0) {
+        localStorage.setItem(key, JSON.stringify({ orders: ordersList.slice(0, 150), expenses: expList.slice(0, 150), savedAt: Date.now() }));
+      } else if (binLen === 0 && !autoRestoredRef.current && restoreHisab) {
+        autoRestoredRef.current = true;
+        const raw = localStorage.getItem(key);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && (parsed.orders?.length > 0 || parsed.expenses?.length > 0)) {
+            restoreHisab({ orders: parsed.orders || [], expenses: parsed.expenses || [] }).catch(() => {});
+          }
+        }
+      }
+    } catch {}
+  }, [state, slug, restoreHisab]);
+
+  React.useEffect(() => {
+    if (!kitchenNotice) return;
+    const t = setTimeout(() => setKitchenNotice(null), 5000);
+    return () => clearTimeout(t);
+  }, [kitchenNotice]);
+
   if (state?.subscription && (state.subscription.status !== 'active' || state.isServiceActive === false)) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-[#141414] px-6 text-center text-white">
@@ -138,6 +170,7 @@ export default function KitchenPanel({
   const allOrders = state?.orders || [];
   const pendingCount = allOrders.filter((o) => o.orderStatus === 'placed').length;
   const activeCount = allOrders.filter((o) => o.orderStatus !== 'delivered').length;
+  const completedCount = allOrders.filter((o) => o.orderStatus === 'delivered').length;
   const orders = allOrders.filter((o) => {
     if (filter === 'pending') return o.orderStatus === 'placed';
     if (filter === 'active') return o.orderStatus !== 'delivered';
@@ -145,6 +178,18 @@ export default function KitchenPanel({
   });
   const pendingRequests = (state?.serviceRequests || []).filter((s) => s.status === 'pending');
   const etaOptions = [5, 10, 15, 20, 30];
+
+  const handleKitchenDeleteOrder = async (orderId) => {
+    if (!deleteOrder) return;
+    try {
+      const remaining = allOrders.filter((o) => o.id !== orderId);
+      localStorage.setItem(
+        `scanq_hisab_${slug}`,
+        JSON.stringify({ orders: remaining.slice(0, 150), expenses: (state?.expenses || []).slice(0, 150), savedAt: Date.now() })
+      );
+    } catch {}
+    await deleteOrder(orderId);
+  };
 
   return (
     <div className="min-h-screen bg-[#141414] text-white">
@@ -202,7 +247,7 @@ export default function KitchenPanel({
                   filter === 'delivered' ? 'bg-emerald-500 text-slate-950' : 'text-slate-300'
                 }`}
               >
-                Completed
+                Completed ({completedCount})
               </button>
             </div>
 
@@ -237,6 +282,23 @@ export default function KitchenPanel({
       </header>
 
       <main className="mx-auto max-w-7xl p-4">
+        {kitchenNotice && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-2.5 text-xs font-bold text-emerald-200">
+            <span>{kitchenNotice}</span>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => {
+                  setFilter('delivered');
+                  setKitchenNotice(null);
+                }}
+                className="rounded-full bg-emerald-500 px-3 py-1 text-[11px] font-extrabold text-slate-950"
+              >
+                View Completed ({completedCount}) →
+              </button>
+              <button onClick={() => setKitchenNotice(null)} className="text-slate-400 hover:text-white">✕</button>
+            </div>
+          </div>
+        )}
         {soundOn && audioNeedsTap && (
           <button
             onClick={handleActivateSoundBox}
@@ -448,8 +510,11 @@ export default function KitchenPanel({
                         3. Ready
                       </button>
                       <button
-                        onClick={() => updateOrderStatus(order.id, 'delivered', 0)}
-                        className="flex items-center justify-center gap-1 rounded-full bg-white py-2 text-xs font-bold text-slate-950 hover:bg-slate-100"
+                        onClick={async () => {
+                          await updateOrderStatus(order.id, 'delivered', 0);
+                          setKitchenNotice(`✅ Order ${order.id} (Table #${order.tableNumber}) Delivered! Completed tab me save hai.`);
+                        }}
+                        className="flex items-center justify-center gap-1 rounded-full bg-white py-2 text-xs font-bold text-slate-950 hover:bg-slate-100 transition active:scale-95"
                       >
                         <CheckCircle2 className="h-3.5 w-3.5" /> 4. Delivered
                       </button>
@@ -460,7 +525,7 @@ export default function KitchenPanel({
                         <button
                           onClick={() => {
                             if (window.confirm(`Reject / Cancel order ${order.id} for Table #${order.tableNumber}?`)) {
-                              deleteOrder(order.id);
+                              handleKitchenDeleteOrder(order.id);
                             }
                           }}
                           className="rounded-full border border-red-500/30 bg-red-500/10 py-1.5 text-[11px] font-bold text-red-400 hover:bg-red-500/20 transition-all"
@@ -472,7 +537,7 @@ export default function KitchenPanel({
                             onClick={async () => {
                               if (window.confirm(`Block device & cancel fake order ${order.id} on Table #${order.tableNumber}?`)) {
                                 await blockTableSession(order.tableNumber);
-                                await deleteOrder(order.id);
+                                await handleKitchenDeleteOrder(order.id);
                               }
                             }}
                             className="rounded-full border border-red-600/50 bg-red-600/20 py-1.5 text-[11px] font-extrabold text-red-300 hover:bg-red-600/30 transition-all"
@@ -487,7 +552,7 @@ export default function KitchenPanel({
 
                 {order.orderStatus === 'delivered' && deleteOrder && (
                   <button
-                    onClick={() => deleteOrder(order.id)}
+                    onClick={() => handleKitchenDeleteOrder(order.id)}
                     className="mt-3 w-full rounded-full border border-red-500/40 bg-red-500/15 py-2 text-xs font-bold text-red-300 hover:bg-red-500/25"
                   >
                     🗑️ Move to Recycle Bin

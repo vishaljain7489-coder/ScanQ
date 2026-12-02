@@ -155,6 +155,8 @@ export default function AdminPanel({
   const [savingExp, setSavingExp] = useState(false);
   const [restoringHisab, setRestoringHisab] = useState(false);
   const [savedSnapshot, setSavedSnapshot] = useState(null);
+  const [orderTabFilter, setOrderTabFilter] = useState('all'); // 'all' | 'unpaid' | 'paid' | 'delivered'
+  const autoRestoredRef = React.useRef(false);
   const [showRecycle, setShowRecycle] = useState(false);
   const [purgeTarget, setPurgeTarget] = useState(null);
   const [purgePin, setPurgePin] = useState('');
@@ -173,6 +175,7 @@ export default function AdminPanel({
   }, [adminToast]);
 
   // Keep today's orders & expenses snapshot safely cached in browser storage
+  // and auto-restore automatically if free server container restarted blank
   React.useEffect(() => {
     if (typeof window === 'undefined' || !state) return;
     const key = `scanq_hisab_${slug}`;
@@ -188,12 +191,41 @@ export default function AdminPanel({
         if (raw) {
           const parsed = JSON.parse(raw);
           if (parsed && (parsed.orders?.length > 0 || parsed.expenses?.length > 0)) {
-            setSavedSnapshot(parsed);
+            if (!autoRestoredRef.current && restoreHisab) {
+              autoRestoredRef.current = true;
+              restoreHisab({
+                orders: parsed.orders || [],
+                expenses: parsed.expenses || []
+              })
+                .then((r) => {
+                  if (r?.restoredOrders > 0 || r?.restoredExpenses > 0) {
+                    showNotice(
+                      'Hisab Auto-Restored ♻️',
+                      `Recovered ${r.restoredOrders || 0} order(s) & ${r.restoredExpenses || 0} expense(s)!`
+                    );
+                  }
+                })
+                .catch(() => setSavedSnapshot(parsed));
+            } else {
+              setSavedSnapshot(parsed);
+            }
           }
         }
       }
     } catch {}
-  }, [state, orders, expenses, recycleBin.length, slug]);
+  }, [state, orders, expenses, recycleBin.length, slug, restoreHisab]);
+
+  const handleSafeDeleteOrder = async (orderId) => {
+    if (!deleteOrder) return;
+    try {
+      const remaining = orders.filter((o) => o.id !== orderId);
+      localStorage.setItem(
+        `scanq_hisab_${slug}`,
+        JSON.stringify({ orders: remaining.slice(0, 150), expenses: expenses.slice(0, 150), savedAt: Date.now() })
+      );
+    } catch {}
+    await deleteOrder(orderId);
+  };
 
   const handleRestoreSnapshot = async () => {
     if (!restoreHisab || !savedSnapshot || restoringHisab) return;
@@ -985,7 +1017,7 @@ export default function AdminPanel({
                             <p className="text-base font-extrabold text-emerald-700 dark:text-emerald-400">
                               Paid: {hotel.currency}{t.lastPaidAmount}
                             </p>
-                            <p className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-300">Auto-resetting soon...</p>
+                            <p className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-300">🟢 Payment Confirmed &amp; Added to Income</p>
                           </div>
                         ) : isDenied ? (
                           <p className="text-xs font-semibold text-red-600 dark:text-red-400">
@@ -1114,12 +1146,40 @@ export default function AdminPanel({
         )}
 
         {/* TAB 2: ORDERS, 1-CLICK BILLING & RECYCLE BIN */}
-        {tab === 'orders' && (
+        {tab === 'orders' && (() => {
+          const filteredAdminOrders = orders.filter((o) => {
+            if (orderTabFilter === 'unpaid') return o.paymentStatus !== 'paid';
+            if (orderTabFilter === 'paid') return o.paymentStatus === 'paid';
+            if (orderTabFilter === 'delivered') return o.orderStatus === 'delivered';
+            return true;
+          });
+          return (
           <div className="mt-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                {showRecycle ? `🗑️ Recycle Bin (${recycleBin.length})` : `All Orders (${orders.length})`}
-              </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { id: 'all', label: `All (${orders.length})` },
+                  { id: 'unpaid', label: `Due (${orders.filter((o) => o.paymentStatus !== 'paid').length})` },
+                  { id: 'paid', label: `Paid (${orders.filter((o) => o.paymentStatus === 'paid').length})` },
+                  { id: 'delivered', label: `Delivered (${orders.filter((o) => o.orderStatus === 'delivered').length})` }
+                ].map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => {
+                      setShowRecycle(false);
+                      setOrderTabFilter(f.id);
+                    }}
+                    className={`rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                      !showRecycle && orderTabFilter === f.id
+                        ? 'bg-orange-500 text-white'
+                        : 'border border-slate-200 bg-white text-slate-600 dark:border-white/15 dark:bg-[#17171D] dark:text-slate-300'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
               <button
                 onClick={() => setShowRecycle((r) => !r)}
                 className={`rounded-full px-3 py-1 text-xs font-bold ${
@@ -1173,12 +1233,12 @@ export default function AdminPanel({
                   </div>
                 ))
               )
-            ) : orders.length === 0 ? (
+            ) : filteredAdminOrders.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-xs text-slate-500 dark:border-white/15 dark:bg-[#17171D] dark:text-slate-400">
-                No orders yet. Place a test order from Table #5.
+                No matching orders right now.
               </div>
             ) : (
-              orders.map((order) => {
+              filteredAdminOrders.map((order) => {
                 const isPaid = order.paymentStatus === 'paid';
                 return (
                   <div
@@ -1281,7 +1341,7 @@ export default function AdminPanel({
                           </button>
                         )}
                         <button
-                          onClick={() => deleteOrder(order.id)}
+                          onClick={() => handleSafeDeleteOrder(order.id)}
                           className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-600 hover:bg-red-100 transition dark:border-red-500/30 dark:bg-red-500/15 dark:text-red-300"
                           title="Move to Recycle Bin"
                         >
@@ -1294,7 +1354,8 @@ export default function AdminPanel({
               })
             )}
           </div>
-        )}
+          );
+        })()}
 
         {/* TAB 3: STAFF ALERTS, OUTSIDE GPS TRACKING & FEEDBACK */}
         {tab === 'alerts' && (
