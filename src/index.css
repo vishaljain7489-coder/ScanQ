@@ -1,7 +1,17 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+html.dark body {
+  background-color: #0d0d11;
+  color: #f1f5f9;
+}
 
 @media print {
   .no-print {
     display: none !important;
+  }
+  html.dark body {
+    background-color: #ffffff !important;
+    color: #0f172a !important;
   }
 }

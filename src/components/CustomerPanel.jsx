@@ -23,9 +23,11 @@ import {
   Star,
   Trash2,
   MessageSquarePlus,
-  ChefHat
+  ChefHat,
+  Sun,
+  Moon
 } from 'lucide-react';
-import { playChime, notifyBrowser, calcDistanceMeters, speakHindiAlert, attachAudioUnlock, captureAccurateGPS } from '../hooks/useScanQ';
+import { playChime, notifyBrowser, calcDistanceMeters, speakHindiAlert, attachAudioUnlock, captureAccurateGPS, useTheme } from '../hooks/useScanQ';
 import { QRCodeSVG } from 'qrcode.react';
 
 const ORDER_STEPS = [
@@ -80,6 +82,7 @@ export default function CustomerPanel({
   lastEvent
 }) {
   const [sigValid, setSigValid] = useState(true);
+  const { dark, toggleTheme } = useTheme();
 
   React.useEffect(() => attachAudioUnlock(), []);
 
@@ -1086,7 +1089,7 @@ export default function CustomerPanel({
   }
 
   return (
-    <div className="mx-auto min-h-screen max-w-md bg-[#FFFBF7] pb-24 shadow-2xl">
+    <div className="mx-auto min-h-screen max-w-md bg-[#FFFBF7] pb-24 text-slate-900 shadow-2xl dark:bg-[#0D0D11] dark:text-slate-100 transition-colors">
       <div className="sticky top-0 z-30">
         {/* Settled / Green Bill Banner: Keeps Paid Bill viewable while QR is Re-Locked */}
         {sessionSettledLocked && (
@@ -1111,45 +1114,52 @@ export default function CustomerPanel({
           </div>
         )}
         {/* Dark Charcoal Header (Matches ScanQ Mockup) */}
-        <header className="bg-[#141414] px-4 py-3 text-white shadow-md">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <button
-              onClick={() => (activeTab === 'home' ? navigate('/') : setActiveTab('home'))}
-              className="rounded-lg bg-white/10 p-1.5 text-slate-200 hover:bg-white/20"
-              title="Back"
-            >
-              <ArrowLeft className="h-4 w-4" />
-            </button>
-            <ScanQLogo size="sm" />
-          </div>
+        <header className="bg-[#141414] px-4 py-3 text-white shadow-md dark:border-b dark:border-white/10">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <button
+                onClick={() => (activeTab === 'home' ? navigate('/') : setActiveTab('home'))}
+                className="rounded-lg bg-white/10 p-1.5 text-slate-200 hover:bg-white/20"
+                title="Back"
+              >
+                <ArrowLeft className="h-4 w-4" />
+              </button>
+              <ScanQLogo size="sm" />
+            </div>
 
-          <div className="flex items-center gap-2">
-            <span className="rounded-full bg-orange-500/20 px-2.5 py-1 text-[11px] font-bold text-orange-300 border border-orange-500/40">
-              Table #{tableNumber}{minutesLeft != null && !sessionSettledLocked ? ` • ⏳${minutesLeft}m` : ''}
-            </span>
-            <button
-              onClick={enableNotifications}
-              className="rounded-full bg-white/10 p-2 text-orange-400 hover:bg-white/20"
-              title="Notifications"
-            >
-              <Bell className="h-4 w-4" />
-            </button>
-            <button
-              onClick={() => setCartOpen(true)}
-              className="relative rounded-full bg-white/10 p-2 text-white hover:bg-white/20"
-              title="View Cart"
-            >
-              <ShoppingCart className="h-4 w-4" />
-              {cartCount > 0 && (
-                <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-orange-500 text-[10px] font-extrabold text-white">
-                  {cartCount}
-                </span>
-              )}
-            </button>
+            <div className="flex items-center gap-1.5">
+              <span className="rounded-full bg-orange-500/20 px-2.5 py-1 text-[11px] font-bold text-orange-300 border border-orange-500/40">
+                Table #{tableNumber}{minutesLeft != null && !sessionSettledLocked ? ` • ⏳${minutesLeft}m` : ''}
+              </span>
+              <button
+                onClick={toggleTheme}
+                className="rounded-full bg-white/10 p-2 text-amber-300 hover:bg-white/20 transition"
+                title={dark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              >
+                {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+              </button>
+              <button
+                onClick={enableNotifications}
+                className="rounded-full bg-white/10 p-2 text-orange-400 hover:bg-white/20"
+                title="Notifications"
+              >
+                <Bell className="h-4 w-4" />
+              </button>
+              <button
+                onClick={() => setCartOpen(true)}
+                className="relative rounded-full bg-white/10 p-2 text-white hover:bg-white/20"
+                title="View Cart"
+              >
+                <ShoppingCart className="h-4 w-4" />
+                {cartCount > 0 && (
+                  <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-orange-500 text-[10px] font-extrabold text-white">
+                    {cartCount}
+                  </span>
+                )}
+              </button>
+            </div>
           </div>
-        </div>
-      </header>
+        </header>
       </div>
 
       {/* Live Geo-Fence Distance Meter (Green -> Yellow -> Red) */}
@@ -1216,37 +1226,37 @@ export default function CustomerPanel({
           </div>
 
           {/* White Rounded Sheet */}
-          <div className="-mt-5 rounded-t-3xl bg-[#FFFBF7] px-5 pt-6">
+          <div className="-mt-5 rounded-t-3xl bg-[#FFFBF7] px-5 pt-6 dark:bg-[#0D0D11]">
             {/* 3 Quick Action Circles (Matches Image 2) */}
             <div className="grid grid-cols-3 gap-3">
               <button
                 onClick={() => setActiveTab('menu')}
-                className="flex flex-col items-center rounded-2xl border border-slate-100 bg-white p-3.5 shadow-xs transition active:scale-95"
+                className="flex flex-col items-center rounded-2xl border border-slate-100 bg-white p-3.5 shadow-xs transition active:scale-95 dark:border-white/10 dark:bg-[#17171D]"
               >
-                <div className="flex h-11 w-11 items-center justify-center rounded-full bg-orange-100 text-orange-600">
+                <div className="flex h-11 w-11 items-center justify-center rounded-full bg-orange-100 text-orange-600 dark:bg-orange-500/20 dark:text-orange-400">
                   <UtensilsCrossed className="h-5 w-5" />
                 </div>
-                <span className="mt-2 text-xs font-bold text-slate-800">View Menu</span>
+                <span className="mt-2 text-xs font-bold text-slate-800 dark:text-slate-100">View Menu</span>
               </button>
 
               <button
                 onClick={() => setActiveTab('staff')}
-                className="flex flex-col items-center rounded-2xl border border-slate-100 bg-white p-3.5 shadow-xs transition active:scale-95"
+                className="flex flex-col items-center rounded-2xl border border-slate-100 bg-white p-3.5 shadow-xs transition active:scale-95 dark:border-white/10 dark:bg-[#17171D]"
               >
-                <div className="flex h-11 w-11 items-center justify-center rounded-full bg-orange-100 text-orange-600">
+                <div className="flex h-11 w-11 items-center justify-center rounded-full bg-orange-100 text-orange-600 dark:bg-orange-500/20 dark:text-orange-400">
                   <UserRoundCheck className="h-5 w-5" />
                 </div>
-                <span className="mt-2 text-xs font-bold text-slate-800">Call Staff</span>
+                <span className="mt-2 text-xs font-bold text-slate-800 dark:text-slate-100">Call Staff</span>
               </button>
 
               <button
                 onClick={() => setActiveTab('feedback')}
-                className="flex flex-col items-center rounded-2xl border border-slate-100 bg-white p-3.5 shadow-xs transition active:scale-95"
+                className="flex flex-col items-center rounded-2xl border border-slate-100 bg-white p-3.5 shadow-xs transition active:scale-95 dark:border-white/10 dark:bg-[#17171D]"
               >
-                <div className="flex h-11 w-11 items-center justify-center rounded-full bg-orange-100 text-orange-600">
+                <div className="flex h-11 w-11 items-center justify-center rounded-full bg-orange-100 text-orange-600 dark:bg-orange-500/20 dark:text-orange-400">
                   <Star className="h-5 w-5" />
                 </div>
-                <span className="mt-2 text-xs font-bold text-slate-800">Give Feedback</span>
+                <span className="mt-2 text-xs font-bold text-slate-800 dark:text-slate-100">Give Feedback</span>
               </button>
             </div>
 
@@ -1262,13 +1272,13 @@ export default function CustomerPanel({
             {tableOrders.length > 0 && (
               <div
                 onClick={() => setActiveTab('orders')}
-                className="mt-5 flex cursor-pointer items-center justify-between rounded-2xl border border-orange-200 bg-orange-50 p-4"
+                className="mt-5 flex cursor-pointer items-center justify-between rounded-2xl border border-orange-200 bg-orange-50 p-4 dark:border-orange-500/30 dark:bg-orange-500/10"
               >
                 <div>
-                  <p className="text-xs font-extrabold text-orange-800">
+                  <p className="text-xs font-extrabold text-orange-800 dark:text-orange-300">
                     Active Orders on Table #{tableNumber}
                   </p>
-                  <p className="mt-0.5 text-[11px] text-orange-700">
+                  <p className="mt-0.5 text-[11px] text-orange-700 dark:text-orange-200/80">
                     Tap to track live kitchen status & bill
                   </p>
                 </div>
@@ -1292,7 +1302,7 @@ export default function CustomerPanel({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search for dishes..."
-              className="w-full rounded-2xl border border-slate-200 bg-white py-2.5 pl-10 pr-4 text-sm shadow-2xs focus:border-orange-400 focus:outline-none"
+              className="w-full rounded-2xl border border-slate-200 bg-white py-2.5 pl-10 pr-4 text-sm text-slate-900 shadow-2xs focus:border-orange-400 focus:outline-none dark:border-white/15 dark:bg-[#17171D] dark:text-white dark:placeholder-slate-500"
             />
           </div>
 
@@ -1303,7 +1313,7 @@ export default function CustomerPanel({
               className={`shrink-0 rounded-full px-4 py-1.5 text-xs font-bold transition ${
                 activeCategory === 'all'
                   ? 'bg-orange-500 text-white shadow-xs'
-                  : 'border border-slate-200 bg-white text-slate-700'
+                  : 'border border-slate-200 bg-white text-slate-700 dark:border-white/15 dark:bg-[#17171D] dark:text-slate-300'
               }`}
             >
               All
@@ -1315,7 +1325,7 @@ export default function CustomerPanel({
                 className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
                   activeCategory === cat.id
                     ? 'bg-orange-500 text-white shadow-xs'
-                    : 'border border-slate-200 bg-white text-slate-700'
+                    : 'border border-slate-200 bg-white text-slate-700 dark:border-white/15 dark:bg-[#17171D] dark:text-slate-300'
                 }`}
               >
                 {cat.icon} {cat.name}
@@ -1325,9 +1335,9 @@ export default function CustomerPanel({
 
           {/* Menu Grid (2-column compact cards matching Image 1) */}
           {filteredMenu.length === 0 ? (
-            <div className="mt-6 rounded-3xl border border-dashed border-slate-300 bg-white p-8 text-center">
-              <UtensilsCrossed className="mx-auto h-10 w-10 text-slate-300" />
-              <p className="mt-2 text-sm font-bold text-slate-700">
+            <div className="mt-6 rounded-3xl border border-dashed border-slate-300 bg-white p-8 text-center dark:border-white/15 dark:bg-[#17171D]">
+              <UtensilsCrossed className="mx-auto h-10 w-10 text-slate-300 dark:text-slate-600" />
+              <p className="mt-2 text-sm font-bold text-slate-700 dark:text-slate-200">
                 {menu.length === 0 ? 'Menu is loading or empty' : 'No matching dishes found'}
               </p>
               <p className="mt-1 text-xs text-slate-400">
@@ -1342,12 +1352,12 @@ export default function CustomerPanel({
               return (
                 <div
                   key={item.id}
-                  className={`flex flex-col justify-between rounded-2xl border border-slate-100 bg-white p-3 shadow-xs ${
+                  className={`flex flex-col justify-between rounded-2xl border border-slate-100 bg-white p-3 shadow-xs dark:border-white/10 dark:bg-[#17171D] ${
                     !item.available ? 'opacity-50' : ''
                   }`}
                 >
                   <div onClick={() => item.available && openDishDetail(item)} className="cursor-pointer">
-                    <div className="relative flex h-24 items-center justify-center rounded-xl bg-gradient-to-br from-orange-50 to-amber-100 text-4xl">
+                    <div className="relative flex h-24 items-center justify-center rounded-xl bg-gradient-to-br from-orange-50 to-amber-100 text-4xl dark:from-orange-500/15 dark:to-amber-500/10">
                       {emoji}
                       <span
                         className={`absolute left-2 top-2 h-3 w-3 rounded-xs border ${
@@ -1355,14 +1365,14 @@ export default function CustomerPanel({
                         }`}
                       />
                     </div>
-                    <h3 className="mt-2.5 line-clamp-1 text-xs font-extrabold text-slate-900">{item.name}</h3>
+                    <h3 className="mt-2.5 line-clamp-1 text-xs font-extrabold text-slate-900 dark:text-white">{item.name}</h3>
                     <div className="mt-0.5 flex items-center gap-1 text-[10px] text-amber-500 font-bold">
                       ★ 4.8 <span className="text-slate-400 font-normal">• Tap for details</span>
                     </div>
                   </div>
 
                   <div className="mt-2.5 flex items-center justify-between">
-                    <span className="text-sm font-extrabold text-slate-900">
+                    <span className="text-sm font-extrabold text-slate-900 dark:text-white">
                       {hotel.currency}
                       {item.price}
                     </span>
@@ -1401,13 +1411,13 @@ export default function CustomerPanel({
         <div className="px-4 pt-4 space-y-4">
           {/* Order Placed Celebration Banner (if just ordered) */}
           {justPlacedOrder && (
-            <div className="rounded-3xl border border-emerald-200 bg-white p-5 text-center shadow-sm">
+            <div className="rounded-3xl border border-emerald-200 bg-white p-5 text-center shadow-sm dark:border-emerald-500/30 dark:bg-[#17171D]">
               <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500 text-white shadow-md">
                 <CheckCircle2 className="h-8 w-8" />
               </div>
-              <h2 className="mt-3 text-lg font-extrabold text-slate-900">Order Placed Successfully!</h2>
-              <p className="mt-1 text-xs text-slate-500">
-                Order No. <span className="font-bold text-slate-800">{justPlacedOrder.id}</span> • Table No.{' '}
+              <h2 className="mt-3 text-lg font-extrabold text-slate-900 dark:text-white">Order Placed Successfully!</h2>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                Order No. <span className="font-bold text-slate-800 dark:text-slate-200">{justPlacedOrder.id}</span> • Table No.{' '}
                 {tableNumber}
               </p>
               <button
@@ -1421,14 +1431,14 @@ export default function CustomerPanel({
 
           {/* Filter Pills: All / Active / Completed */}
           <div className="flex items-center justify-between">
-            <h2 className="text-base font-extrabold text-slate-900">My Orders</h2>
-            <div className="flex gap-1.5 rounded-full bg-slate-200/70 p-1 text-[11px] font-bold">
+            <h2 className="text-base font-extrabold text-slate-900 dark:text-white">My Orders</h2>
+            <div className="flex gap-1.5 rounded-full bg-slate-200/70 p-1 text-[11px] font-bold dark:bg-white/10">
               {['all', 'active', 'completed'].map((f) => (
                 <button
                   key={f}
                   onClick={() => setOrderFilter(f)}
                   className={`rounded-full px-3 py-1 capitalize transition ${
-                    orderFilter === f ? 'bg-orange-500 text-white' : 'text-slate-600'
+                    orderFilter === f ? 'bg-orange-500 text-white' : 'text-slate-600 dark:text-slate-300'
                   }`}
                 >
                   {f}
@@ -1438,9 +1448,9 @@ export default function CustomerPanel({
           </div>
 
           {filteredOrders.length === 0 ? (
-            <div className="rounded-3xl border border-dashed border-slate-300 bg-white p-8 text-center">
-              <ClipboardList className="mx-auto h-10 w-10 text-slate-300" />
-              <p className="mt-2 text-sm font-bold text-slate-700">No orders found</p>
+            <div className="rounded-3xl border border-dashed border-slate-300 bg-white p-8 text-center dark:border-white/15 dark:bg-[#17171D]">
+              <ClipboardList className="mx-auto h-10 w-10 text-slate-300 dark:text-slate-600" />
+              <p className="mt-2 text-sm font-bold text-slate-700 dark:text-slate-200">No orders found</p>
               <button
                 onClick={() => setActiveTab('menu')}
                 className="mt-3 rounded-full bg-orange-500 px-5 py-2 text-xs font-bold text-white"
@@ -1453,18 +1463,20 @@ export default function CustomerPanel({
               const stepIdx = ORDER_STEPS.findIndex((s) => s.key === order.orderStatus);
               const isPaid = order.paymentStatus === 'paid';
               return (
-                <div key={order.id} className="rounded-3xl border border-slate-200 bg-white p-4 shadow-xs">
+                <div key={order.id} className="rounded-3xl border border-slate-200 bg-white p-4 shadow-xs dark:border-white/10 dark:bg-[#17171D]">
                   <div className="flex items-center justify-between">
                     <div>
-                      <span className="text-sm font-extrabold text-slate-900">{order.id}</span>
-                      <p className="text-[11px] text-slate-500">
+                      <span className="text-sm font-extrabold text-slate-900 dark:text-white">{order.id}</span>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
                         {new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} •{' '}
                         {order.paymentMethod.replaceAll('_', ' ')}
                       </p>
                     </div>
                     <span
                       className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${
-                        isPaid ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'
+                        isPaid
+                          ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
+                          : 'bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-300'
                       }`}
                     >
                       {isPaid ? '🟢 Paid' : '🔴 Due'}
@@ -1473,14 +1485,14 @@ export default function CustomerPanel({
 
                   {/* ETA Highlight */}
                   {order.etaMinutes && order.orderStatus !== 'delivered' && (
-                    <div className="mt-3 flex items-center gap-2 rounded-xl bg-orange-50 px-3 py-2 text-xs font-bold text-orange-800">
+                    <div className="mt-3 flex items-center gap-2 rounded-xl bg-orange-50 px-3 py-2 text-xs font-bold text-orange-800 dark:bg-orange-500/15 dark:text-orange-300">
                       <Clock className="h-4 w-4 text-orange-500" />
                       Arriving in ~{order.etaMinutes} minutes
                     </div>
                   )}
 
                   {/* Vertical Timeline (Matches Image 1 & 2) */}
-                  <div className="mt-4 space-y-2.5 border-l-2 border-slate-200 pl-4">
+                  <div className="mt-4 space-y-2.5 border-l-2 border-slate-200 pl-4 dark:border-white/15">
                     {ORDER_STEPS.map((step, idx) => {
                       const done = idx <= stepIdx;
                       const current = idx === stepIdx;
@@ -1488,7 +1500,7 @@ export default function CustomerPanel({
                         <div key={step.key} className="relative flex items-center justify-between">
                           <span
                             className={`absolute -left-[23px] flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-bold ${
-                              done ? 'bg-emerald-500 text-white' : 'bg-slate-200 text-slate-400'
+                              done ? 'bg-emerald-500 text-white' : 'bg-slate-200 text-slate-400 dark:bg-slate-700 dark:text-slate-500'
                             }`}
                           >
                             {done ? '✓' : ''}
@@ -1496,10 +1508,10 @@ export default function CustomerPanel({
                           <span
                             className={`text-xs ${
                               current
-                                ? 'font-extrabold text-orange-600'
+                                ? 'font-extrabold text-orange-600 dark:text-orange-400'
                                 : done
-                                ? 'font-semibold text-slate-800'
-                                : 'text-slate-400'
+                                ? 'font-semibold text-slate-800 dark:text-slate-200'
+                                : 'text-slate-400 dark:text-slate-500'
                             }`}
                           >
                             {step.label}
@@ -1510,7 +1522,7 @@ export default function CustomerPanel({
                   </div>
 
                   {/* Items Summary */}
-                  <div className="mt-4 border-t border-slate-100 pt-3 text-xs text-slate-700">
+                  <div className="mt-4 border-t border-slate-100 pt-3 text-xs text-slate-700 dark:border-white/10 dark:text-slate-300">
                     {order.items.map((it, i) => (
                       <div key={i} className="flex justify-between py-0.5">
                         <span>
@@ -1522,7 +1534,7 @@ export default function CustomerPanel({
                         </span>
                       </div>
                     ))}
-                    <div className="mt-2 flex justify-between border-t border-dashed border-slate-200 pt-2 text-sm font-extrabold text-slate-900">
+                    <div className="mt-2 flex justify-between border-t border-dashed border-slate-200 pt-2 text-sm font-extrabold text-slate-900 dark:border-white/15 dark:text-white">
                       <span>Total (incl. GST)</span>
                       <span>
                         {hotel.currency}
@@ -1540,7 +1552,7 @@ export default function CustomerPanel({
                         <Receipt className="h-4 w-4" /> View Digital Bill
                       </button>
                     ) : (
-                      <div className="rounded-xl bg-red-50 px-3 py-2 text-center text-[11px] font-semibold text-red-700">
+                      <div className="rounded-xl bg-red-50 px-3 py-2 text-center text-[11px] font-semibold text-red-700 dark:bg-red-500/15 dark:text-red-300">
                         Bill unlocks after Counter confirms payment.
                       </div>
                     )}
@@ -1555,20 +1567,20 @@ export default function CustomerPanel({
       {/* TAB 4: CALL STAFF (2x3 Grid matching Image 1 & 2) */}
       {activeTab === 'staff' && (
         <div className="px-4 pt-5">
-          <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs">
-            <h2 className="text-center text-base font-extrabold text-slate-900">What do you need?</h2>
-            <p className="mt-1 text-center text-xs text-slate-500">
+          <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs dark:border-white/10 dark:bg-[#17171D]">
+            <h2 className="text-center text-base font-extrabold text-slate-900 dark:text-white">What do you need?</h2>
+            <p className="mt-1 text-center text-xs text-slate-500 dark:text-slate-400">
               Select an option for Table #{tableNumber}
             </p>
 
             <div className="mt-4 grid grid-cols-2 gap-3">
               {[
-                { id: 'water', label: 'Water Bottle', icon: Droplets, color: 'text-sky-500 bg-sky-50' },
-                { id: 'extra_plates', label: 'Extra Plates', icon: Utensils, color: 'text-slate-600 bg-slate-100' },
-                { id: 'call_waiter', label: 'Call Waiter', icon: UserRoundCheck, color: 'text-orange-500 bg-orange-50' },
-                { id: 'clean_table', label: 'Table Cleaning', icon: Sparkles, color: 'text-amber-500 bg-amber-50' },
-                { id: 'extra_food', label: 'Extra Food Item', icon: UtensilsCrossed, color: 'text-emerald-600 bg-emerald-50' },
-                { id: 'other', label: 'Other Request', icon: MessageSquarePlus, color: 'text-purple-600 bg-purple-50' }
+                { id: 'water', label: 'Water Bottle', icon: Droplets, color: 'text-sky-500 bg-sky-50 dark:bg-sky-500/15' },
+                { id: 'extra_plates', label: 'Extra Plates', icon: Utensils, color: 'text-slate-600 bg-slate-100 dark:text-slate-300 dark:bg-white/10' },
+                { id: 'call_waiter', label: 'Call Waiter', icon: UserRoundCheck, color: 'text-orange-500 bg-orange-50 dark:bg-orange-500/15' },
+                { id: 'clean_table', label: 'Table Cleaning', icon: Sparkles, color: 'text-amber-500 bg-amber-50 dark:bg-amber-500/15' },
+                { id: 'extra_food', label: 'Extra Food Item', icon: UtensilsCrossed, color: 'text-emerald-600 bg-emerald-50 dark:text-emerald-400 dark:bg-emerald-500/15' },
+                { id: 'other', label: 'Other Request', icon: MessageSquarePlus, color: 'text-purple-600 bg-purple-50 dark:text-purple-400 dark:bg-purple-500/15' }
               ].map((opt) => {
                 const Icon = opt.icon;
                 const active = selectedService === opt.id;
@@ -1578,14 +1590,14 @@ export default function CustomerPanel({
                     onClick={() => setSelectedService(opt.id)}
                     className={`flex flex-col items-center rounded-2xl border p-4 transition ${
                       active
-                        ? 'border-orange-500 bg-orange-50/70 ring-2 ring-orange-500/20'
-                        : 'border-slate-200 bg-white hover:bg-slate-50'
+                        ? 'border-orange-500 bg-orange-50/70 ring-2 ring-orange-500/20 dark:bg-orange-500/15'
+                        : 'border-slate-200 bg-white hover:bg-slate-50 dark:border-white/10 dark:bg-[#1E1E26] dark:hover:bg-[#252530]'
                     }`}
                   >
                     <div className={`flex h-11 w-11 items-center justify-center rounded-full ${opt.color}`}>
                       <Icon className="h-5 w-5" />
                     </div>
-                    <span className="mt-2 text-xs font-bold text-slate-800">{opt.label}</span>
+                    <span className="mt-2 text-xs font-bold text-slate-800 dark:text-slate-200">{opt.label}</span>
                   </button>
                 );
               })}
@@ -1597,7 +1609,7 @@ export default function CustomerPanel({
                 value={otherServiceText}
                 onChange={(e) => setOtherServiceText(e.target.value)}
                 placeholder="Type what you need (e.g. Tissue, Spoon, Salt)..."
-                className="mt-3 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-xs focus:border-orange-400 focus:outline-none"
+                className="mt-3 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-xs focus:border-orange-400 focus:outline-none dark:border-white/15 dark:bg-[#101014] dark:text-white dark:placeholder-slate-500"
               />
             )}
 
@@ -1619,12 +1631,12 @@ export default function CustomerPanel({
       {/* TAB 5: FEEDBACK (Matches Image 1 & 2) */}
       {activeTab === 'feedback' && (
         <div className="px-4 pt-5">
-          <form onSubmit={handleFeedbackSubmit} className="rounded-3xl border border-slate-200 bg-white p-5 text-center shadow-xs">
-            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-orange-100 text-4xl">
+          <form onSubmit={handleFeedbackSubmit} className="rounded-3xl border border-slate-200 bg-white p-5 text-center shadow-xs dark:border-white/10 dark:bg-[#17171D]">
+            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-orange-100 text-4xl dark:bg-orange-500/20">
               👨‍🍳
             </div>
-            <h2 className="mt-3 text-base font-extrabold text-slate-900">Rate Your Experience</h2>
-            <p className="mt-1 text-xs text-slate-500">How was your dining experience at Table #{tableNumber}?</p>
+            <h2 className="mt-3 text-base font-extrabold text-slate-900 dark:text-white">Rate Your Experience</h2>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">How was your dining experience at Table #{tableNumber}?</p>
 
             {/* 5-Star Interactive Rating */}
             <div className="mt-4 flex justify-center gap-2">
@@ -1640,7 +1652,7 @@ export default function CustomerPanel({
                 >
                   <Star
                     className={`h-8 w-8 ${
-                      star <= rating ? 'fill-amber-400 text-amber-400' : 'text-slate-300'
+                      star <= rating ? 'fill-amber-400 text-amber-400' : 'text-slate-300 dark:text-slate-600'
                     }`}
                   />
                 </button>
@@ -1652,7 +1664,7 @@ export default function CustomerPanel({
               value={feedbackComment}
               onChange={(e) => setFeedbackComment(e.target.value)}
               placeholder="Tell us more about your experience or any suggestions..."
-              className="mt-4 w-full rounded-2xl border border-slate-200 p-3 text-xs focus:border-orange-400 focus:outline-none"
+              className="mt-4 w-full rounded-2xl border border-slate-200 p-3 text-xs focus:border-orange-400 focus:outline-none dark:border-white/15 dark:bg-[#101014] dark:text-white dark:placeholder-slate-500"
             />
 
             <button
@@ -1663,7 +1675,7 @@ export default function CustomerPanel({
             </button>
 
             {feedbackSent && (
-              <p className="mt-3 text-xs font-bold text-emerald-600">
+              <p className="mt-3 text-xs font-bold text-emerald-600 dark:text-emerald-400">
                 😊 Thank you! Your feedback has been submitted.
               </p>
             )}
@@ -1676,7 +1688,7 @@ export default function CustomerPanel({
         <div className="fixed bottom-20 left-1/2 z-30 w-[92%] max-w-md -translate-x-1/2 px-2">
           <button
             onClick={() => setCartOpen(true)}
-            className="flex w-full items-center justify-between rounded-full bg-[#141414] px-5 py-3 text-white shadow-xl"
+            className="flex w-full items-center justify-between rounded-full bg-[#141414] px-5 py-3 text-white shadow-xl border border-white/10"
           >
             <div className="text-left">
               <p className="text-[11px] text-slate-300">{cartCount} item(s) added</p>
@@ -1693,7 +1705,7 @@ export default function CustomerPanel({
       )}
 
       {/* Fixed Bottom Navigation Bar (Matches Mockup) */}
-      <nav className="no-print fixed bottom-0 left-1/2 z-40 flex w-full max-w-md -translate-x-1/2 items-center justify-around border-t border-slate-200 bg-white px-2 py-2 shadow-lg">
+      <nav className="no-print fixed bottom-0 left-1/2 z-40 flex w-full max-w-md -translate-x-1/2 items-center justify-around border-t border-slate-200 bg-white px-2 py-2 shadow-lg dark:border-white/10 dark:bg-[#141418]">
         {[
           { id: 'home', label: 'Home', icon: Home },
           { id: 'menu', label: 'Menu', icon: UtensilsCrossed },
@@ -1720,31 +1732,31 @@ export default function CustomerPanel({
 
       {/* Dish Detail Sheet (Screen 3 from Image 1) */}
       {selectedDish && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center">
-          <div className="w-full max-w-md rounded-t-3xl bg-white p-5 sm:rounded-3xl">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 sm:items-center">
+          <div className="w-full max-w-md rounded-t-3xl bg-white p-5 sm:rounded-3xl dark:border dark:border-white/10 dark:bg-[#17171D]">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-orange-600">Dish Details</span>
-              <button onClick={() => setSelectedDish(null)} className="rounded-full bg-slate-100 p-1.5">
+              <span className="text-xs font-bold text-orange-600 dark:text-orange-400">Dish Details</span>
+              <button onClick={() => setSelectedDish(null)} className="rounded-full bg-slate-100 p-1.5 dark:bg-white/10 dark:text-slate-200">
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="mt-3 flex h-40 items-center justify-center rounded-2xl bg-gradient-to-br from-orange-100 to-amber-50 text-7xl">
+            <div className="mt-3 flex h-40 items-center justify-center rounded-2xl bg-gradient-to-br from-orange-100 to-amber-50 text-7xl dark:from-orange-500/20 dark:to-amber-500/10">
               {DISH_EMOJI[selectedDish.categoryId] || '🍽️'}
             </div>
 
-            <h3 className="mt-4 text-lg font-extrabold text-slate-900">{selectedDish.name}</h3>
+            <h3 className="mt-4 text-lg font-extrabold text-slate-900 dark:text-white">{selectedDish.name}</h3>
             <p className="text-xs font-bold text-amber-500">★ 4.8 (1.2k reviews)</p>
             {selectedDish.description && (
-              <p className="mt-1.5 text-xs text-slate-500">{selectedDish.description}</p>
+              <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">{selectedDish.description}</p>
             )}
 
             <div className="mt-4 flex items-center justify-between">
-              <span className="text-xl font-extrabold text-slate-900">
+              <span className="text-xl font-extrabold text-slate-900 dark:text-white">
                 {hotel.currency}
                 {selectedDish.price}
               </span>
-              <div className="flex items-center gap-3 rounded-full border border-slate-200 px-3 py-1.5">
+              <div className="flex items-center gap-3 rounded-full border border-slate-200 px-3 py-1.5 dark:border-white/15">
                 <button onClick={() => setDishQty((q) => Math.max(1, q - 1))}>
                   <Minus className="h-4 w-4" />
                 </button>
@@ -1756,13 +1768,13 @@ export default function CustomerPanel({
             </div>
 
             <div className="mt-4">
-              <label className="text-xs font-bold text-slate-700">Add Special Instructions</label>
+              <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Add Special Instructions</label>
               <input
                 type="text"
                 value={dishNote}
                 onChange={(e) => setDishNote(e.target.value)}
                 placeholder="e.g. Less spicy, no onion..."
-                className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-orange-400 focus:outline-none"
+                className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-orange-400 focus:outline-none dark:border-white/15 dark:bg-[#101014] dark:text-white dark:placeholder-slate-500"
               />
             </div>
 
@@ -1779,29 +1791,29 @@ export default function CustomerPanel({
 
       {/* Cart & 3 Payment Options Modal */}
       {cartOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center">
-          <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-white p-5 sm:rounded-3xl">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-base font-extrabold text-slate-900">Your Cart ({cartCount})</h3>
-              <button onClick={() => setCartOpen(false)} className="rounded-full bg-slate-100 p-1.5">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 sm:items-center">
+          <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-white p-5 sm:rounded-3xl dark:border dark:border-white/10 dark:bg-[#17171D]">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-white/10">
+              <h3 className="text-base font-extrabold text-slate-900 dark:text-white">Your Cart ({cartCount})</h3>
+              <button onClick={() => setCartOpen(false)} className="rounded-full bg-slate-100 p-1.5 dark:bg-white/10 dark:text-slate-200">
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             {cartItems.length === 0 ? (
-              <div className="py-10 text-center text-sm text-slate-500">Your cart is empty.</div>
+              <div className="py-10 text-center text-sm text-slate-500 dark:text-slate-400">Your cart is empty.</div>
             ) : (
               <>
                 <div className="mt-4 space-y-3">
                   {cartItems.map((it) => (
-                    <div key={it.id} className="flex items-center justify-between rounded-2xl border border-slate-100 p-2.5">
+                    <div key={it.id} className="flex items-center justify-between rounded-2xl border border-slate-100 p-2.5 dark:border-white/10 dark:bg-[#1E1E26]">
                       <div className="flex items-center gap-2.5">
-                        <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-orange-50 text-xl">
+                        <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-orange-50 text-xl dark:bg-orange-500/15">
                           {DISH_EMOJI[it.categoryId] || '🍽️'}
                         </div>
                         <div>
-                          <p className="text-xs font-extrabold text-slate-900">{it.name}</p>
-                          <p className="text-xs font-bold text-slate-500">
+                          <p className="text-xs font-extrabold text-slate-900 dark:text-white">{it.name}</p>
+                          <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
                             {hotel.currency}
                             {it.price}
                           </p>
@@ -1809,7 +1821,7 @@ export default function CustomerPanel({
                       </div>
 
                       <div className="flex items-center gap-2">
-                        <div className="flex items-center gap-2 rounded-full border border-slate-200 px-2 py-1">
+                        <div className="flex items-center gap-2 rounded-full border border-slate-200 px-2 py-1 dark:border-white/15">
                           <button onClick={() => updateQty(it.id, -1)}>
                             <Minus className="h-3 w-3" />
                           </button>
@@ -1830,14 +1842,14 @@ export default function CustomerPanel({
                 </div>
 
                 {/* 🍳 Cooking & Taste Preferences (तीखापन, जैन, कुकिंग निर्देश) */}
-                <div className="mt-4 rounded-2xl border border-orange-200 bg-orange-50/50 p-3.5">
-                  <p className="flex items-center gap-1.5 text-xs font-extrabold text-slate-900">
+                <div className="mt-4 rounded-2xl border border-orange-200 bg-orange-50/50 p-3.5 dark:border-orange-500/30 dark:bg-orange-500/10">
+                  <p className="flex items-center gap-1.5 text-xs font-extrabold text-slate-900 dark:text-white">
                     <span>🍳</span> Chef Preferences (खाना कैसे बनाएँ?)
                   </p>
 
                   {/* 1. Spice Level (तीखापन) */}
                   <div className="mt-2.5">
-                    <span className="text-[11px] font-bold text-slate-600">Spice Level (तीखापन):</span>
+                    <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">Spice Level (तीखापन):</span>
                     <div className="mt-1 grid grid-cols-3 gap-1.5">
                       {[
                         { id: 'low', label: '🟢 Mild (कम)', tip: 'कम तीखा' },
@@ -1851,7 +1863,7 @@ export default function CustomerPanel({
                           className={`rounded-xl border py-1.5 text-[11px] font-extrabold transition-all ${
                             spiceLevel === sp.id
                               ? 'border-orange-500 bg-orange-500 text-white shadow-xs'
-                              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#17171D] dark:text-slate-300'
                           }`}
                         >
                           {sp.label}
@@ -1862,7 +1874,7 @@ export default function CustomerPanel({
 
                   {/* 2. Preparation Type (तैयारी: Regular vs Jain vs Diet) */}
                   <div className="mt-2.5">
-                    <span className="text-[11px] font-bold text-slate-600">Food Type (शैली):</span>
+                    <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">Food Type (शैली):</span>
                     <div className="mt-1 grid grid-cols-3 gap-1.5">
                       {[
                         { id: 'regular', label: '🍽️ Regular', tip: 'सामान्य' },
@@ -1876,7 +1888,7 @@ export default function CustomerPanel({
                           className={`rounded-xl border py-1.5 text-[11px] font-extrabold transition-all ${
                             prepType === pr.id
                               ? 'border-emerald-600 bg-emerald-600 text-white shadow-xs'
-                              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#17171D] dark:text-slate-300'
                           }`}
                         >
                           {pr.label}
@@ -1887,7 +1899,7 @@ export default function CustomerPanel({
 
                   {/* 3. Quick Chips (No Onion Garlic, Extra Butter, Less Salt, etc.) */}
                   <div className="mt-2.5">
-                    <span className="text-[11px] font-bold text-slate-600">Quick Instructions (क्लिक करें):</span>
+                    <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">Quick Instructions (क्लिक करें):</span>
                     <div className="mt-1 flex flex-wrap gap-1.5">
                       {[
                         '🧅 No Onion Garlic',
@@ -1910,7 +1922,7 @@ export default function CustomerPanel({
                             className={`rounded-full px-2.5 py-1 text-[10px] font-bold transition-all ${
                               isSelected
                                 ? 'bg-orange-600 text-white'
-                                : 'border border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                                : 'border border-slate-200 bg-white text-slate-600 hover:border-slate-300 dark:border-white/15 dark:bg-[#17171D] dark:text-slate-300'
                             }`}
                           >
                             {chip}
@@ -1927,14 +1939,14 @@ export default function CustomerPanel({
                       value={customerNote}
                       onChange={(e) => setCustomerNote(e.target.value)}
                       placeholder="Special note for Chef (e.g. extra crispy, kids food)..."
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 placeholder-slate-400 focus:border-orange-500 focus:outline-none"
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 placeholder-slate-400 focus:border-orange-500 focus:outline-none dark:border-white/15 dark:bg-[#101014] dark:text-white dark:placeholder-slate-500"
                     />
                   </div>
                 </div>
 
                 {/* 3 Payment Options */}
                 <div className="mt-4 space-y-2">
-                  <p className="text-xs font-extrabold text-slate-800">Payment Method:</p>
+                  <p className="text-xs font-extrabold text-slate-800 dark:text-slate-200">Payment Method:</p>
                   {[
                     {
                       id: 'online',
@@ -1963,7 +1975,9 @@ export default function CustomerPanel({
                       <label
                         key={pm.id}
                         className={`flex cursor-pointer items-center gap-3 rounded-2xl border p-3 ${
-                          paymentMethod === pm.id ? 'border-orange-500 bg-orange-50' : 'border-slate-200'
+                          paymentMethod === pm.id
+                            ? 'border-orange-500 bg-orange-50 dark:bg-orange-500/15'
+                            : 'border-slate-200 dark:border-white/10 dark:bg-[#1E1E26]'
                         }`}
                       >
                         <input
@@ -1974,8 +1988,8 @@ export default function CustomerPanel({
                         />
                         <Icon className={`h-4 w-4 ${pm.color}`} />
                         <div>
-                          <p className="text-xs font-bold text-slate-900">{pm.title}</p>
-                          <p className="text-[10px] text-slate-500">{pm.sub}</p>
+                          <p className="text-xs font-bold text-slate-900 dark:text-white">{pm.title}</p>
+                          <p className="text-[10px] text-slate-500 dark:text-slate-400">{pm.sub}</p>
                         </div>
                       </label>
                     );
@@ -1983,7 +1997,7 @@ export default function CustomerPanel({
                 </div>
 
                 {paymentMethod === 'online' && (
-                  <div className="mt-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5">
+                  <div className="mt-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5 dark:border-emerald-500/30 dark:bg-emerald-500/10">
                     <div className="flex items-center gap-3">
                       <div className="rounded-xl bg-white p-1.5 shadow-2xs">
                         <QRCodeSVG
@@ -1992,11 +2006,11 @@ export default function CustomerPanel({
                         />
                       </div>
                       <div className="text-xs">
-                        <p className="font-extrabold text-emerald-900">
+                        <p className="font-extrabold text-emerald-900 dark:text-emerald-300">
                           Pay {hotel.currency}
                           {grandTotal} via UPI
                         </p>
-                        <p className="text-[11px] text-emerald-700">UPI ID: {hotel.upiId || 'scanq@upi'}</p>
+                        <p className="text-[11px] text-emerald-700 dark:text-emerald-400">UPI ID: {hotel.upiId || 'scanq@upi'}</p>
                         <a
                           href={`upi://pay?pa=${hotel.upiId || 'scanq@upi'}&pn=${encodeURIComponent(hotel.name)}&am=${grandTotal}&cu=INR`}
                           className="mt-2 inline-block rounded-full bg-emerald-600 px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-emerald-500"
@@ -2005,28 +2019,28 @@ export default function CustomerPanel({
                         </a>
                       </div>
                     </div>
-                    <p className="mt-2 text-[10px] font-medium text-emerald-800">
+                    <p className="mt-2 text-[10px] font-medium text-emerald-800 dark:text-emerald-300/80">
                       1. Pay using the button or QR above → 2. Tap &ldquo;I Have Paid — Place Order&rdquo; below (No UTR needed!).
                     </p>
                   </div>
                 )}
 
-                <div className="mt-4 rounded-2xl bg-slate-50 p-3 text-xs">
-                  <div className="flex justify-between text-slate-600">
+                <div className="mt-4 rounded-2xl bg-slate-50 p-3 text-xs dark:bg-[#121217]">
+                  <div className="flex justify-between text-slate-600 dark:text-slate-400">
                     <span>Subtotal</span>
                     <span>
                       {hotel.currency}
                       {subtotal}
                     </span>
                   </div>
-                  <div className="mt-1 flex justify-between text-slate-600">
+                  <div className="mt-1 flex justify-between text-slate-600 dark:text-slate-400">
                     <span>GST ({hotel.gstPercent}%)</span>
                     <span>
                       {hotel.currency}
                       {gstAmount}
                     </span>
                   </div>
-                  <div className="mt-2 flex justify-between border-t border-slate-200 pt-2 text-sm font-extrabold text-slate-900">
+                  <div className="mt-2 flex justify-between border-t border-slate-200 pt-2 text-sm font-extrabold text-slate-900 dark:border-white/10 dark:text-white">
                     <span>Total Amount</span>
                     <span>
                       {hotel.currency}
@@ -2036,7 +2050,7 @@ export default function CustomerPanel({
                 </div>
 
                 {cartError && (
-                  <div className="mt-3 rounded-2xl border border-red-300 bg-red-50 p-3 text-xs font-bold text-red-800">
+                  <div className="mt-3 rounded-2xl border border-red-300 bg-red-50 p-3 text-xs font-bold text-red-800 dark:border-red-500/40 dark:bg-red-500/15 dark:text-red-300">
                     ❌ {cartError}
                   </div>
                 )}
@@ -2060,26 +2074,26 @@ export default function CustomerPanel({
 
       {/* Digital Bill Modal */}
       {billOrder && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <div className="flex items-center gap-2 text-emerald-600">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <div className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl dark:border dark:border-white/10 dark:bg-[#17171D]">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-white/10">
+              <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400">
                 <CheckCircle2 className="h-5 w-5" />
                 <span className="text-sm font-extrabold">ScanQ Digital Bill</span>
               </div>
-              <button onClick={() => setBillOrder(null)} className="no-print text-slate-400">
+              <button onClick={() => setBillOrder(null)} className="no-print text-slate-400 hover:text-slate-600 dark:hover:text-white">
                 <X className="h-5 w-5" />
               </button>
             </div>
 
             <div className="mt-4 text-center">
-              <h4 className="text-base font-extrabold text-slate-900">{hotel.name}</h4>
-              <p className="text-xs text-slate-500">
+              <h4 className="text-base font-extrabold text-slate-900 dark:text-white">{hotel.name}</h4>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
                 Bill No: {billOrder.id} • Table #{billOrder.tableNumber}
               </p>
             </div>
 
-            <div className="mt-4 border-y border-dashed border-slate-300 py-3 text-xs">
+            <div className="mt-4 border-y border-dashed border-slate-300 py-3 text-xs dark:border-white/15">
               {billOrder.items.map((it, i) => (
                 <div key={i} className="flex justify-between py-1">
                   <span>
@@ -2094,23 +2108,23 @@ export default function CustomerPanel({
             </div>
 
             <div className="mt-3 space-y-1 text-xs">
-              <div className="flex justify-between text-slate-600">
+              <div className="flex justify-between text-slate-600 dark:text-slate-400">
                 <span>Subtotal</span>
                 <span>
                   {hotel.currency}
                   {billOrder.subtotal}
                 </span>
               </div>
-              <div className="flex justify-between text-slate-600">
+              <div className="flex justify-between text-slate-600 dark:text-slate-400">
                 <span>GST ({billOrder.gstPercent}%)</span>
                 <span>
                   {hotel.currency}
                   {billOrder.gstAmount}
                 </span>
               </div>
-              <div className="flex justify-between pt-1 text-base font-extrabold text-slate-900">
+              <div className="flex justify-between pt-1 text-base font-extrabold text-slate-900 dark:text-white">
                 <span>Paid Total</span>
-                <span className="text-emerald-600">
+                <span className="text-emerald-600 dark:text-emerald-400">
                   {hotel.currency}
                   {billOrder.total}
                 </span>
@@ -2120,13 +2134,13 @@ export default function CustomerPanel({
             <div className="no-print mt-5 flex gap-2">
               <button
                 onClick={() => window.print()}
-                className="flex flex-1 items-center justify-center gap-2 rounded-full bg-slate-900 py-2.5 text-xs font-bold text-white"
+                className="flex flex-1 items-center justify-center gap-2 rounded-full bg-slate-900 py-2.5 text-xs font-bold text-white dark:bg-orange-500"
               >
                 <Printer className="h-4 w-4" /> Print / PDF
               </button>
               <button
                 onClick={() => setBillOrder(null)}
-                className="rounded-full border border-slate-200 px-4 py-2.5 text-xs font-bold text-slate-700"
+                className="rounded-full border border-slate-200 px-4 py-2.5 text-xs font-bold text-slate-700 dark:border-white/15 dark:text-slate-200"
               >
                 Close
               </button>

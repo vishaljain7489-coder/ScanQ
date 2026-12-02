@@ -602,3 +602,50 @@ export function useScanQ(onEventCallback, slug = 'royal-spice') {
     seedDefaultMenu: () => api('/api/menu/seed-default', 'POST')
   };
 }
+
+if (typeof document !== 'undefined') {
+  const initialTheme = typeof localStorage !== 'undefined' ? localStorage.getItem('scanq_theme') : null;
+  if (initialTheme !== 'light') {
+    document.documentElement.classList.add('dark');
+  }
+}
+
+export function useTheme() {
+  const [dark, setDark] = useState(() => {
+    if (typeof window === 'undefined') return true;
+    const saved = localStorage.getItem('scanq_theme');
+    return saved ? saved === 'dark' : true;
+  });
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.classList.toggle('dark', dark);
+    try {
+      localStorage.setItem('scanq_theme', dark ? 'dark' : 'light');
+    } catch {}
+  }, [dark]);
+
+  useEffect(() => {
+    const onSync = () => {
+      try {
+        const saved = localStorage.getItem('scanq_theme');
+        if (saved) setDark(saved === 'dark');
+      } catch {}
+    };
+    window.addEventListener('scanq_theme_sync', onSync);
+    return () => window.removeEventListener('scanq_theme_sync', onSync);
+  }, []);
+
+  const toggleTheme = useCallback(() => {
+    setDark((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('scanq_theme', next ? 'dark' : 'light');
+      } catch {}
+      window.dispatchEvent(new Event('scanq_theme_sync'));
+      return next;
+    });
+  }, []);
+
+  return { dark, toggleTheme };
+}

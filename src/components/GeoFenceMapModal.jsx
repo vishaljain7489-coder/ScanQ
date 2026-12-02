@@ -205,7 +205,7 @@ export default function GeoFenceMapModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-2 sm:p-4 backdrop-blur-xs">
-      <div className="relative flex h-[92vh] max-h-[850px] w-full max-w-3xl flex-col rounded-3xl border border-white/20 bg-white shadow-2xl overflow-hidden">
+      <div className="relative flex h-[92vh] max-h-[850px] w-full max-w-3xl flex-col rounded-3xl border border-white/20 bg-white dark:bg-[#17171D] shadow-2xl overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-100 bg-[#141414] px-4 py-3 text-white">
           <div className="flex items-center gap-2.5">
@@ -255,29 +255,29 @@ export default function GeoFenceMapModal({
         </div>
 
         {/* Bottom Controls Panel */}
-        <div className="border-t border-slate-200 bg-white p-3 sm:p-4 space-y-3">
+        <div className="border-t border-slate-200 bg-white p-3 sm:p-4 space-y-3 dark:border-white/10 dark:bg-[#17171D] dark:text-slate-100">
           {/* Coordinates & Radius Badges */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <span className="flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1 text-[11px] font-mono font-bold text-slate-700">
+              <span className="flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1 text-[11px] font-mono font-bold text-slate-700 dark:bg-white/10 dark:text-slate-200">
                 <MapPin className="h-3 w-3 text-orange-500" />
                 {lat.toFixed(5)}, {lng.toFixed(5)}
               </span>
-              <span className="rounded-lg bg-orange-100 px-2 py-1 text-[11px] font-extrabold text-orange-900">
+              <span className="rounded-lg bg-orange-100 px-2 py-1 text-[11px] font-extrabold text-orange-900 dark:bg-orange-500/20 dark:text-orange-300">
                 ⭕ Radius: {radius}m
               </span>
             </div>
 
             {statusMsg && (
-              <span className="text-[11px] font-bold text-slate-700">{statusMsg}</span>
+              <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">{statusMsg}</span>
             )}
           </div>
 
           {/* Slider and Presets */}
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-xs font-bold text-slate-700">
+            <div className="flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-300">
               <span>Adjust Radius (दायरा बढ़ाएं / घटाएं):</span>
-              <span className="text-orange-600 font-extrabold">{radius} meters</span>
+              <span className="text-orange-600 font-extrabold dark:text-orange-400">{radius} meters</span>
             </div>
             <input
               type="range"
@@ -286,7 +286,7 @@ export default function GeoFenceMapModal({
               step="5"
               value={radius}
               onChange={(e) => handleRadiusChange(e.target.value)}
-              className="w-full accent-orange-500 h-2 bg-slate-200 rounded-lg cursor-pointer"
+              className="w-full accent-orange-500 h-2 bg-slate-200 rounded-lg cursor-pointer dark:bg-white/15"
             />
             <div className="flex flex-wrap gap-1.5 pt-1">
               {[
@@ -303,7 +303,7 @@ export default function GeoFenceMapModal({
                   className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold transition ${
                     radius === p.val
                       ? 'bg-orange-500 text-white'
-                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-white/10 dark:text-slate-300 dark:hover:bg-white/20'
                   }`}
                 >
                   {p.label}
@@ -317,7 +317,7 @@ export default function GeoFenceMapModal({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
+              className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:text-slate-200 dark:hover:bg-white/10"
             >
               Cancel
             </button>

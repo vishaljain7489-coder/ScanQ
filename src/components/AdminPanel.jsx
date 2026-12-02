@@ -21,10 +21,12 @@ import {
   Shield,
   Lock,
   Unlock,
-  MapPin
+  MapPin,
+  Sun,
+  Moon
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
-import { speakHindiAlert, attachAudioUnlock, unlockAudioExplicit } from '../hooks/useScanQ';
+import { speakHindiAlert, attachAudioUnlock, unlockAudioExplicit, useTheme } from '../hooks/useScanQ';
 import PinLock from './PinLock';
 import GeoFenceMapModal from './GeoFenceMapModal';
 
@@ -55,6 +57,7 @@ export default function AdminPanel({
   const [unlocked, setUnlocked] = useState(
     () => typeof window !== 'undefined' && sessionStorage.getItem(`scanq_admin_${slug}`) === '1'
   );
+  const { dark, toggleTheme } = useTheme();
   // Mobile-first bottom nav tabs: 'tables' | 'orders' | 'alerts' | 'menu' | 'qrcodes'
   const [tab, setTab] = useState('tables');
   const [soundOn, setSoundOn] = useState(() => {
@@ -255,9 +258,9 @@ export default function AdminPanel({
   }
 
   return (
-    <div className="min-h-screen bg-[#FFFBF7] pb-24 text-slate-900">
+    <div className="min-h-screen bg-[#FFFBF7] pb-24 text-slate-900 dark:bg-[#0D0D11] dark:text-slate-100 transition-colors">
       {/* Dark Charcoal Header (Matches ScanQ Theme) */}
-      <header className="no-print sticky top-0 z-30 bg-[#141414] px-4 py-3 text-white shadow-md">
+      <header className="no-print sticky top-0 z-30 bg-[#141414] px-4 py-3 text-white shadow-md dark:border-b dark:border-white/10">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <button
@@ -289,6 +292,14 @@ export default function AdminPanel({
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              onClick={toggleTheme}
+              className="flex items-center gap-1 rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-extrabold text-amber-300 hover:bg-white/20 transition active:scale-95"
+              title={dark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+            >
+              {dark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+              <span className="hidden sm:inline">{dark ? 'Light' : 'Dark'}</span>
+            </button>
             <button
               onClick={toggleSound}
               className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-black transition-all shadow-sm active:scale-95 ${
@@ -325,7 +336,7 @@ export default function AdminPanel({
             {pendingApprovals.map((req) => (
               <div
                 key={req.requestId || req.tableNumber}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-amber-400 bg-amber-50 p-3.5 shadow-md"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-amber-400 bg-amber-50 p-3.5 shadow-md dark:border-amber-500/50 dark:bg-amber-500/15"
               >
                 <div className="flex items-start gap-2.5">
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-lg text-white animate-pulse">
@@ -333,24 +344,24 @@ export default function AdminPanel({
                   </div>
                   <div>
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-sm font-black text-slate-900">
+                      <span className="text-sm font-black text-slate-900 dark:text-white">
                         Table #{req.tableNumber} QR Scan Approval
                       </span>
-                      <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-extrabold text-emerald-800">
+                      <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-extrabold text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300">
                         {req.distanceMeters != null ? `📍 ${req.distanceMeters}m inside` : '📍 GPS Allowed'}
                       </span>
                     </div>
-                    <p className="mt-0.5 text-[11px] font-semibold text-slate-600">
+                    <p className="mt-0.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                       Guest: <strong>{req.guestName || 'Guest'}</strong> • {req.deviceLabel || 'Mobile'} • ⏰ {req.timeIST} ({req.dateIST})
                     </p>
                     {req.latitude != null && req.longitude != null && (
-                      <p className="mt-0.5 text-[10px] font-mono text-slate-500">
+                      <p className="mt-0.5 text-[10px] font-mono text-slate-500 dark:text-slate-400">
                         GPS: {Number(req.latitude).toFixed(5)}, {Number(req.longitude).toFixed(5)}{' '}
                         <a
                           href={`https://www.google.com/maps?q=${req.latitude},${req.longitude}`}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="font-sans font-bold text-orange-600 hover:underline"
+                          className="font-sans font-bold text-orange-600 hover:underline dark:text-orange-400"
                         >
                           🗺️ View Map
                         </a>
@@ -381,30 +392,30 @@ export default function AdminPanel({
 
         {/* Compact Mobile-First KPI Strip */}
         <div className="no-print grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-          <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3">
-            <p className="text-[11px] font-bold text-emerald-700">🟢 Paid Revenue</p>
-            <p className="mt-0.5 text-lg font-extrabold text-emerald-700">
+          <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3 dark:border-emerald-500/30 dark:bg-emerald-500/10">
+            <p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">🟢 Paid Revenue</p>
+            <p className="mt-0.5 text-lg font-extrabold text-emerald-700 dark:text-emerald-400">
               {hotel.currency}
               {stats.paidAmount}
             </p>
           </div>
-          <div className="rounded-2xl border border-red-200 bg-red-50 p-3">
-            <p className="text-[11px] font-bold text-red-700">🔴 Pending Due</p>
-            <p className="mt-0.5 text-lg font-extrabold text-red-700">
+          <div className="rounded-2xl border border-red-200 bg-red-50 p-3 dark:border-red-500/30 dark:bg-red-500/10">
+            <p className="text-[11px] font-bold text-red-700 dark:text-red-300">🔴 Pending Due</p>
+            <p className="mt-0.5 text-lg font-extrabold text-red-700 dark:text-red-400">
               {hotel.currency}
               {stats.pendingAmount}
             </p>
           </div>
-          <div className="rounded-2xl border border-slate-200 bg-white p-3">
-            <p className="text-[11px] font-bold text-slate-500">Total Orders</p>
-            <p className="mt-0.5 text-lg font-extrabold text-slate-900">{stats.totalOrders}</p>
+          <div className="rounded-2xl border border-slate-200 bg-white p-3 dark:border-white/10 dark:bg-[#17171D]">
+            <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400">Total Orders</p>
+            <p className="mt-0.5 text-lg font-extrabold text-slate-900 dark:text-white">{stats.totalOrders}</p>
           </div>
           <div
             onClick={() => setTab('alerts')}
-            className="cursor-pointer rounded-2xl border border-orange-200 bg-orange-50 p-3"
+            className="cursor-pointer rounded-2xl border border-orange-200 bg-orange-50 p-3 dark:border-orange-500/30 dark:bg-orange-500/10"
           >
-            <p className="text-[11px] font-bold text-orange-700">🔔 Staff Alerts</p>
-            <p className="mt-0.5 text-lg font-extrabold text-orange-700">{stats.pendingAlerts}</p>
+            <p className="text-[11px] font-bold text-orange-700 dark:text-orange-300">🔔 Staff Alerts</p>
+            <p className="mt-0.5 text-lg font-extrabold text-orange-700 dark:text-orange-400">{stats.pendingAlerts}</p>
           </div>
         </div>
 
@@ -458,12 +469,12 @@ export default function AdminPanel({
         {/* TAB 1: TABLES (Mobile-First Grid) */}
         {tab === 'tables' && (
           <div className="mt-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-2xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-2xs dark:border-white/10 dark:bg-[#17171D]">
               <div>
-                <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-200">
                   Live Tables (Red = Payment Due • Green = Paid)
                 </h2>
-                <p className="text-[10px] text-slate-500">
+                <p className="text-[10px] text-slate-500 dark:text-slate-400">
                   {hotel.geoFence?.lat
                     ? `🟢 Map Circle Active: ${hotel.geoFence.radiusMeters || 100}m around restaurant`
                     : '⚠️ Set your restaurant location on Map to block outside fake orders'}
@@ -475,11 +486,11 @@ export default function AdminPanel({
                   onClick={() => updateHotel({ tableLockEnabled: !tableLockEnabled })}
                   className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-extrabold transition ${
                     tableLockEnabled
-                      ? 'bg-slate-900 text-white shadow-xs'
-                      : 'border border-slate-300 bg-slate-100 text-slate-600'
+                      ? 'bg-slate-900 text-white shadow-xs dark:bg-orange-500'
+                      : 'border border-slate-300 bg-slate-100 text-slate-600 dark:border-white/15 dark:bg-white/10 dark:text-slate-300'
                   }`}
                 >
-                  {tableLockEnabled ? <Lock className="h-3.5 w-3.5 text-orange-400" /> : <Unlock className="h-3.5 w-3.5" />}
+                  {tableLockEnabled ? <Lock className="h-3.5 w-3.5 text-orange-400 dark:text-white" /> : <Unlock className="h-3.5 w-3.5" />}
                   Table Lock: {tableLockEnabled ? 'ON' : 'OFF'}
                 </button>
                 <button
@@ -508,17 +519,17 @@ export default function AdminPanel({
                     key={t.tableNum}
                     className={`flex flex-col justify-between rounded-2xl border p-5 shadow-sm transition-all duration-200 ${
                       isPendingApproval
-                        ? 'border-amber-400 bg-amber-50/80 ring-2 ring-amber-400/40'
+                        ? 'border-amber-400 bg-amber-50/80 ring-2 ring-amber-400/40 dark:border-amber-500/60 dark:bg-amber-500/15'
                         : hasPending
-                        ? 'border-red-300 bg-red-50/70 ring-1 ring-red-400/30'
+                        ? 'border-red-300 bg-red-50/70 ring-1 ring-red-400/30 dark:border-red-500/40 dark:bg-red-500/10'
                         : isBlinkingGreen
-                        ? 'animate-pulse border-emerald-500 bg-emerald-50 ring-2 ring-emerald-400/50'
-                        : 'border-slate-200 bg-white hover:border-slate-300'
+                        ? 'animate-pulse border-emerald-500 bg-emerald-50 ring-2 ring-emerald-400/50 dark:bg-emerald-500/15'
+                        : 'border-slate-200 bg-white hover:border-slate-300 dark:border-white/10 dark:bg-[#17171D] dark:hover:border-white/20'
                     }`}
                   >
                     <div>
-                      <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                        <span className="text-base font-extrabold text-slate-900">Table #{t.tableNum}</span>
+                      <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-white/10">
+                        <span className="text-base font-extrabold text-slate-900 dark:text-white">Table #{t.tableNum}</span>
                         {isPendingApproval ? (
                           <span className="rounded-full bg-amber-500 px-2.5 py-1 text-[10px] font-black text-white shadow-xs">
                             ⏳ APPROVAL
@@ -532,15 +543,15 @@ export default function AdminPanel({
                             GREEN • PAID
                           </span>
                         ) : isOccupied ? (
-                          <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-[10px] font-extrabold text-emerald-800">
+                          <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-[10px] font-extrabold text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300">
                             🔓 Unlocked
                           </span>
                         ) : isDenied ? (
-                          <span className="rounded-full bg-red-100 px-2.5 py-1 text-[10px] font-extrabold text-red-700">
+                          <span className="rounded-full bg-red-100 px-2.5 py-1 text-[10px] font-extrabold text-red-700 dark:bg-red-500/20 dark:text-red-300">
                             ⛔ Denied
                           </span>
                         ) : (
-                          <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-bold text-slate-500">
+                          <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-bold text-slate-500 dark:bg-white/10 dark:text-slate-400">
                             {tableLockEnabled ? '🔒 Locked' : 'Free'}
                           </span>
                         )}
@@ -549,59 +560,59 @@ export default function AdminPanel({
                       <div className="py-3">
                         {isPendingApproval ? (
                           <div className="space-y-1">
-                            <p className="text-xs font-extrabold text-amber-900">
+                            <p className="text-xs font-extrabold text-amber-900 dark:text-amber-300">
                               🔔 Guest scanned QR! Approve?
                             </p>
-                            <p className="text-[11px] font-semibold text-slate-600">
+                            <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                               {approvalInfo.guestName || 'Guest'} • {approvalInfo.distanceMeters != null ? `${approvalInfo.distanceMeters}m away` : 'GPS Allowed'}
                             </p>
                           </div>
                         ) : hasPending ? (
                           <div>
-                            <p className="text-xs font-bold text-slate-600">
+                            <p className="text-xs font-bold text-slate-600 dark:text-slate-300">
                               {t.pendingOrders.length} Active Order{t.pendingOrders.length > 1 ? 's' : ''}
                             </p>
-                            <p className="mt-1 text-lg font-black text-red-600">
+                            <p className="mt-1 text-lg font-black text-red-600 dark:text-red-400">
                               Due: {hotel.currency}{t.pendingTotal}
                             </p>
                           </div>
                         ) : isBlinkingGreen ? (
                           <div>
-                            <p className="text-base font-extrabold text-emerald-700">
+                            <p className="text-base font-extrabold text-emerald-700 dark:text-emerald-400">
                               Paid: {hotel.currency}{t.lastPaidAmount}
                             </p>
-                            <p className="text-[11px] font-semibold text-emerald-600">Auto-resetting soon...</p>
+                            <p className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-300">Auto-resetting soon...</p>
                           </div>
                         ) : isDenied ? (
-                          <p className="text-xs font-semibold text-red-600">
+                          <p className="text-xs font-semibold text-red-600 dark:text-red-400">
                             Last scan denied. Clear table for next guest.
                           </p>
                         ) : (
-                          <p className="text-xs font-medium text-slate-400">
+                          <p className="text-xs font-medium text-slate-400 dark:text-slate-500">
                             {tableLockEnabled && !isOccupied ? 'Scan triggers Admin approval' : 'Ready for guest'}
                           </p>
                         )}
 
                         {isOccupied && (
                           <div className="mt-2.5 space-y-1.5">
-                            <div className="flex items-center justify-between gap-1.5 rounded-xl bg-orange-100/80 px-2.5 py-1 text-[11px] font-extrabold text-orange-950">
+                            <div className="flex items-center justify-between gap-1.5 rounded-xl bg-orange-100/80 px-2.5 py-1 text-[11px] font-extrabold text-orange-950 dark:bg-orange-500/20 dark:text-orange-300">
                               <span>👤 Seated: <strong>{sessionInfo?.guestName || 'Guest'}</strong></span>
                               {(sessionInfo?.familyCount || 1) > 1 && (
-                                <span className="rounded-full bg-white/80 px-1.5 py-0.5 text-[9px] font-black text-orange-800">
+                                <span className="rounded-full bg-white/80 px-1.5 py-0.5 text-[9px] font-black text-orange-800 dark:bg-black/40 dark:text-orange-300">
                                   👥 {sessionInfo.familyCount} Devices
                                 </span>
                               )}
                             </div>
                             {sessionInfo?.passcode && (
-                              <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[10px]">
-                                <span className="font-bold text-slate-700">
-                                  🔑 Code: <strong className="font-mono text-xs text-slate-900">{sessionInfo.passcode}</strong>
+                              <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[10px] dark:border-white/10 dark:bg-[#101014]">
+                                <span className="font-bold text-slate-700 dark:text-slate-300">
+                                  🔑 Code: <strong className="font-mono text-xs text-slate-900 dark:text-orange-400">{sessionInfo.passcode}</strong>
                                 </span>
                                 <span
                                   className={`rounded-full px-2 py-0.5 text-[9px] font-black ${
                                     sessionInfo.codeVerified
-                                      ? 'bg-emerald-100 text-emerald-800'
-                                      : 'bg-amber-100 text-amber-800'
+                                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300'
+                                      : 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
                                   }`}
                                 >
                                   {sessionInfo.codeVerified
@@ -617,7 +628,7 @@ export default function AdminPanel({
                       </div>
                     </div>
 
-                    <div className="pt-3 border-t border-slate-100 flex flex-col gap-2">
+                    <div className="pt-3 border-t border-slate-100 flex flex-col gap-2 dark:border-white/10">
                       {isPendingApproval && (
                         <div className="grid grid-cols-2 gap-1.5">
                           <button
@@ -654,7 +665,7 @@ export default function AdminPanel({
                             onClick={async () => {
                               if (releaseTable) await releaseTable(t.tableNum);
                             }}
-                            className="rounded-xl border border-slate-200 bg-slate-50 py-2 text-[10px] font-bold text-slate-700 hover:bg-slate-100 transition"
+                            className="rounded-xl border border-slate-200 bg-slate-50 py-2 text-[10px] font-bold text-slate-700 hover:bg-slate-100 transition dark:border-white/15 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10"
                           >
                             🔒 Clear &amp; Lock
                           </button>
@@ -665,7 +676,7 @@ export default function AdminPanel({
                                   await blockTableSession(t.tableNum);
                                 }
                               }}
-                              className="rounded-xl border border-red-200 bg-red-50 py-2 text-[10px] font-bold text-red-700 hover:bg-red-100 transition"
+                              className="rounded-xl border border-red-200 bg-red-50 py-2 text-[10px] font-bold text-red-700 hover:bg-red-100 transition dark:border-red-500/30 dark:bg-red-500/15 dark:text-red-300 dark:hover:bg-red-500/25"
                             >
                               🚫 Block Device
                             </button>
@@ -675,7 +686,7 @@ export default function AdminPanel({
                         tableLockEnabled && !isPendingApproval && (
                           <button
                             onClick={() => approveTableAccess && approveTableAccess(t.tableNum)}
-                            className="w-full rounded-xl border border-emerald-200 bg-emerald-50 py-2 text-[11px] font-extrabold text-emerald-800 hover:bg-emerald-100 transition"
+                            className="w-full rounded-xl border border-emerald-200 bg-emerald-50 py-2 text-[11px] font-extrabold text-emerald-800 hover:bg-emerald-100 transition dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300"
                           >
                             🔓 Unlock Table Manually
                           </button>
@@ -683,7 +694,7 @@ export default function AdminPanel({
                       )}
                       <button
                         onClick={() => navigate(`/r/${slug}/table/${t.tableNum}`)}
-                        className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 transition"
+                        className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 transition dark:border-white/15 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10"
                       >
                         View Table <ExternalLink className="h-3.5 w-3.5" />
                       </button>
@@ -699,13 +710,15 @@ export default function AdminPanel({
         {tab === 'orders' && (
           <div className="mt-4 space-y-3">
             <div className="flex items-center justify-between">
-              <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+              <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 {showRecycle ? `🗑️ Recycle Bin (${recycleBin.length})` : `All Orders (${orders.length})`}
               </h2>
               <button
                 onClick={() => setShowRecycle((r) => !r)}
                 className={`rounded-full px-3 py-1 text-xs font-bold ${
-                  showRecycle ? 'bg-slate-900 text-white' : 'border border-slate-300 bg-white text-slate-700'
+                  showRecycle
+                    ? 'bg-slate-900 text-white dark:bg-orange-500'
+                    : 'border border-slate-300 bg-white text-slate-700 dark:border-white/15 dark:bg-[#17171D] dark:text-slate-200'
                 }`}
               >
                 {showRecycle ? '← Back to Orders' : `🗑️ Recycle Bin (${recycleBin.length})`}
@@ -714,22 +727,22 @@ export default function AdminPanel({
 
             {showRecycle ? (
               recycleBin.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-xs text-slate-500">
+                <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-xs text-slate-500 dark:border-white/15 dark:bg-[#17171D] dark:text-slate-400">
                   Recycle Bin is empty.
                 </div>
               ) : (
                 recycleBin.map((item) => (
-                  <div key={item.id} className="rounded-2xl border border-red-200 bg-red-50/50 p-4">
+                  <div key={item.id} className="rounded-2xl border border-red-200 bg-red-50/50 p-4 dark:border-red-500/30 dark:bg-red-500/10">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-extrabold text-slate-900">
+                      <span className="text-xs font-extrabold text-slate-900 dark:text-white">
                         Table #{item.tableNumber} • {item.id} ({hotel.currency}
                         {item.total})
                       </span>
-                      <span className="text-[10px] text-slate-500">
+                      <span className="text-[10px] text-slate-500 dark:text-slate-400">
                         Deleted: {new Date(item.deletedAt).toLocaleTimeString()}
                       </span>
                     </div>
-                    <p className="mt-1 text-xs text-slate-600">
+                    <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
                       {item.items.map((i) => `${i.qty}× ${i.name}`).join(', ')}
                     </p>
                     <div className="mt-3 flex gap-2">
@@ -754,7 +767,7 @@ export default function AdminPanel({
                 ))
               )
             ) : orders.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-xs text-slate-500">
+              <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-xs text-slate-500 dark:border-white/15 dark:bg-[#17171D] dark:text-slate-400">
                 No orders yet. Place a test order from Table #5.
               </div>
             ) : (
@@ -763,61 +776,61 @@ export default function AdminPanel({
                 return (
                   <div
                     key={order.id}
-                    className={`rounded-2xl border bg-white p-5 shadow-sm transition-all duration-200 space-y-3.5 ${
-                      isPaid ? 'border-emerald-200' : 'border-red-300 ring-1 ring-red-400/20'
+                    className={`rounded-2xl border bg-white p-5 shadow-sm transition-all duration-200 space-y-3.5 dark:bg-[#17171D] ${
+                      isPaid ? 'border-emerald-200 dark:border-emerald-500/30' : 'border-red-300 ring-1 ring-red-400/20 dark:border-red-500/40'
                     }`}
                   >
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2.5">
-                        <span className="rounded-xl bg-[#141414] px-3 py-1.5 text-xs font-black text-white">
+                        <span className="rounded-xl bg-[#141414] px-3 py-1.5 text-xs font-black text-white dark:bg-orange-500">
                           Table #{order.tableNumber}
                         </span>
-                        <span className="text-xs font-extrabold text-slate-800">{order.id}</span>
+                        <span className="text-xs font-extrabold text-slate-800 dark:text-slate-100">{order.id}</span>
                         {order.hasAddOns && (
-                          <span className="rounded-full bg-amber-100 border border-amber-300 px-2 py-0.5 text-[10px] font-extrabold text-amber-900">
+                          <span className="rounded-full bg-amber-100 border border-amber-300 px-2 py-0.5 text-[10px] font-extrabold text-amber-900 dark:bg-amber-500/20 dark:border-amber-500/40 dark:text-amber-300">
                             ⚡ Round {order.roundCount || 2}
                           </span>
                         )}
                       </div>
                       {isPaid ? (
-                        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 text-xs font-black text-emerald-800">
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 text-xs font-black text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300">
                           <CheckCircle2 className="h-3.5 w-3.5" /> PAID
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1.5 rounded-full bg-red-100 px-3 py-1 text-xs font-black text-red-800">
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-red-100 px-3 py-1 text-xs font-black text-red-800 dark:bg-red-500/20 dark:text-red-300">
                           <AlertCircle className="h-3.5 w-3.5" /> DUE
                         </span>
                       )}
                     </div>
 
                     {/* Food Items with Badges */}
-                    <div className="space-y-1.5 rounded-xl bg-slate-50 p-3">
+                    <div className="space-y-1.5 rounded-xl bg-slate-50 p-3 dark:bg-[#101014]">
                       {order.items.map((it, idx) => (
                         <div key={idx} className="flex items-center justify-between text-xs">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-extrabold text-slate-900">
-                              <span className="mr-1.5 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-black text-slate-800">
+                            <span className="font-extrabold text-slate-900 dark:text-white">
+                              <span className="mr-1.5 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-black text-slate-800 dark:bg-white/10 dark:text-slate-200">
                                 {it.qty}×
                               </span>
                               {it.name}
                             </span>
                             {it.isAddOn && (
-                              <span className="rounded bg-amber-200 px-1.5 py-0.5 text-[9px] font-extrabold text-amber-900">
+                              <span className="rounded bg-amber-200 px-1.5 py-0.5 text-[9px] font-extrabold text-amber-900 dark:bg-amber-500/25 dark:text-amber-300">
                                 Add-on
                               </span>
                             )}
                             {it.prepType === 'jain' && (
-                              <span className="rounded bg-emerald-100 text-emerald-800 px-1.5 py-0.5 text-[9px] font-extrabold">
+                              <span className="rounded bg-emerald-100 text-emerald-800 px-1.5 py-0.5 text-[9px] font-extrabold dark:bg-emerald-500/20 dark:text-emerald-300">
                                 🌿 Jain
                               </span>
                             )}
                             {it.spiceLevel && it.spiceLevel !== 'medium' && (
-                              <span className="rounded bg-orange-100 text-orange-800 px-1.5 py-0.5 text-[9px] font-extrabold">
+                              <span className="rounded bg-orange-100 text-orange-800 px-1.5 py-0.5 text-[9px] font-extrabold dark:bg-orange-500/20 dark:text-orange-300">
                                 🌶️ {it.spiceLevel}
                               </span>
                             )}
                           </div>
-                          <span className="font-bold text-slate-600">
+                          <span className="font-bold text-slate-600 dark:text-slate-300">
                             {hotel.currency}{it.price * it.qty}
                           </span>
                         </div>
@@ -825,26 +838,26 @@ export default function AdminPanel({
                     </div>
 
                     {order.customerNote && (
-                      <div className="rounded-xl border border-orange-200 bg-orange-50 px-3 py-2 text-xs text-orange-950 font-medium">
+                      <div className="rounded-xl border border-orange-200 bg-orange-50 px-3 py-2 text-xs text-orange-950 font-medium dark:border-orange-500/30 dark:bg-orange-500/10 dark:text-orange-200">
                         📝 <strong>Kitchen Note:</strong> {order.customerNote}
                       </div>
                     )}
 
                     {order.utrNumber && (
-                      <p className="inline-block rounded-lg bg-amber-100 px-2.5 py-1 text-xs font-extrabold text-amber-950">
+                      <p className="inline-block rounded-lg bg-amber-100 px-2.5 py-1 text-xs font-extrabold text-amber-950 dark:bg-amber-500/20 dark:text-amber-300">
                         UPI UTR: {order.utrNumber}
                       </p>
                     )}
 
-                    <div className="flex items-center justify-between text-xs text-slate-500 pt-1">
-                      <span>Status: <strong className="uppercase text-slate-800">{order.orderStatus}</strong></span>
-                      <span>Payment: <strong className="capitalize text-slate-800">{order.paymentMethod.replaceAll('_', ' ')}</strong></span>
+                    <div className="flex items-center justify-between text-xs text-slate-500 pt-1 dark:text-slate-400">
+                      <span>Status: <strong className="uppercase text-slate-800 dark:text-slate-200">{order.orderStatus}</strong></span>
+                      <span>Payment: <strong className="capitalize text-slate-800 dark:text-slate-200">{order.paymentMethod.replaceAll('_', ' ')}</strong></span>
                     </div>
 
-                    <div className="flex items-center justify-between border-t border-slate-100 pt-3">
+                    <div className="flex items-center justify-between border-t border-slate-100 pt-3 dark:border-white/10">
                       <div>
                         <span className="text-xs text-slate-400">Total Bill</span>
-                        <p className="text-lg font-black text-slate-950">
+                        <p className="text-lg font-black text-slate-950 dark:text-white">
                           {hotel.currency}{order.total}
                         </p>
                       </div>
@@ -859,7 +872,7 @@ export default function AdminPanel({
                         )}
                         <button
                           onClick={() => deleteOrder(order.id)}
-                          className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-600 hover:bg-red-100 transition"
+                          className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-600 hover:bg-red-100 transition dark:border-red-500/30 dark:bg-red-500/15 dark:text-red-300"
                           title="Move to Recycle Bin"
                         >
                           🗑️
@@ -879,22 +892,22 @@ export default function AdminPanel({
             {/* Outside Radius Blocked Scans / Order Attempts Tracker */}
             <div>
               <div className="flex items-center justify-between">
-                <h2 className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-red-600">
-                  <MapPin className="h-4 w-4 text-red-600" />
+                <h2 className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-red-600 dark:text-red-400">
+                  <MapPin className="h-4 w-4 text-red-600 dark:text-red-400" />
                   Outside GPS Order &amp; Scan Tracker ({outsideAttempts.length})
                 </h2>
                 {outsideAttempts.length > 0 && clearOutsideAttempts && (
                   <button
                     type="button"
                     onClick={() => clearOutsideAttempts()}
-                    className="rounded-full border border-slate-200 bg-white px-3 py-1 text-[10px] font-bold text-slate-600 hover:bg-slate-50"
+                    className="rounded-full border border-slate-200 bg-white px-3 py-1 text-[10px] font-bold text-slate-600 hover:bg-slate-50 dark:border-white/15 dark:bg-[#17171D] dark:text-slate-300"
                   >
                     🧹 Clear Logs
                   </button>
                 )}
               </div>
               {outsideAttempts.length === 0 ? (
-                <div className="mt-2 rounded-2xl border border-dashed border-slate-300 bg-white p-5 text-center text-xs text-slate-500">
+                <div className="mt-2 rounded-2xl border border-dashed border-slate-300 bg-white p-5 text-center text-xs text-slate-500 dark:border-white/15 dark:bg-[#17171D] dark:text-slate-400">
                   No outside geofence scan/order attempts recorded.
                 </div>
               ) : (
@@ -902,21 +915,21 @@ export default function AdminPanel({
                   {outsideAttempts.map((att) => (
                     <div
                       key={att.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-red-200 bg-red-50/70 p-3.5"
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-red-200 bg-red-50/70 p-3.5 dark:border-red-500/30 dark:bg-red-500/10"
                     >
                       <div className="space-y-0.5">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="rounded-full bg-red-600 px-2 py-0.5 text-[10px] font-black text-white">
                             Table #{att.tableNumber} • {att.action}
                           </span>
-                          <span className="text-xs font-extrabold text-red-800">
+                          <span className="text-xs font-extrabold text-red-800 dark:text-red-300">
                             {att.distanceMeters != null ? `${att.distanceMeters}m away (Circle: ${att.allowedRadius}m)` : 'Outside Boundary'}
                           </span>
                         </div>
-                        <p className="text-[11px] font-semibold text-slate-700">
+                        <p className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                           📅 {att.dateIST} • ⏰ {att.timeIST} • 📱 {att.deviceLabel || 'Mobile'}
                         </p>
-                        <p className="text-[10px] font-mono text-slate-500">
+                        <p className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
                           Lat/Lng: {att.latitude}, {att.longitude} {att.ip ? `• IP: ${att.ip}` : ''}
                         </p>
                       </div>
@@ -924,7 +937,7 @@ export default function AdminPanel({
                         href={att.mapsUrl || `https://www.google.com/maps?q=${att.latitude},${att.longitude}`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="flex items-center gap-1 rounded-xl bg-slate-900 px-3 py-2 text-[11px] font-extrabold text-white hover:bg-black"
+                        className="flex items-center gap-1 rounded-xl bg-slate-900 px-3 py-2 text-[11px] font-extrabold text-white hover:bg-black dark:bg-orange-500 dark:hover:bg-orange-600"
                       >
                         🗺️ Track on Map
                       </a>
@@ -935,12 +948,12 @@ export default function AdminPanel({
             </div>
 
             <div>
-              <h2 className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-slate-500">
+              <h2 className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 <BellRing className="h-4 w-4 text-orange-500" />
                 Pending Staff Requests ({pendingRequests.length})
               </h2>
               {pendingRequests.length === 0 ? (
-                <div className="mt-2 rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center text-xs text-slate-500">
+                <div className="mt-2 rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center text-xs text-slate-500 dark:border-white/15 dark:bg-[#17171D] dark:text-slate-400">
                   No pending requests from tables.
                 </div>
               ) : (
@@ -948,11 +961,11 @@ export default function AdminPanel({
                   {pendingRequests.map((sr) => (
                     <div
                       key={sr.id}
-                      className="flex items-center justify-between rounded-2xl border border-orange-300 bg-orange-50 p-3.5"
+                      className="flex items-center justify-between rounded-2xl border border-orange-300 bg-orange-50 p-3.5 dark:border-orange-500/40 dark:bg-orange-500/15"
                     >
                       <div>
-                        <span className="text-xs font-extrabold text-orange-700">Table #{sr.tableNumber}</span>
-                        <p className="text-xs font-semibold text-slate-800">{sr.label}</p>
+                        <span className="text-xs font-extrabold text-orange-700 dark:text-orange-300">Table #{sr.tableNumber}</span>
+                        <p className="text-xs font-semibold text-slate-800 dark:text-slate-100">{sr.label}</p>
                       </div>
                       <button
                         onClick={() => resolveServiceRequest(sr.id)}
@@ -967,27 +980,27 @@ export default function AdminPanel({
             </div>
 
             <div>
-              <h2 className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-slate-500">
+              <h2 className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 <Star className="h-4 w-4 text-amber-500" />
                 Customer Feedback ({feedbacks.length})
               </h2>
               {feedbacks.length === 0 ? (
-                <div className="mt-2 rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center text-xs text-slate-500">
+                <div className="mt-2 rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center text-xs text-slate-500 dark:border-white/15 dark:bg-[#17171D] dark:text-slate-400">
                   No customer feedback submitted yet.
                 </div>
               ) : (
                 <div className="mt-2 space-y-2">
                   {feedbacks.map((fb) => (
-                    <div key={fb.id} className="rounded-2xl border border-slate-200 bg-white p-3.5">
+                    <div key={fb.id} className="rounded-2xl border border-slate-200 bg-white p-3.5 dark:border-white/10 dark:bg-[#17171D]">
                       <div className="flex items-center justify-between">
-                        <span className="text-xs font-extrabold text-slate-900">
+                        <span className="text-xs font-extrabold text-slate-900 dark:text-white">
                           Table #{fb.tableNumber}
                         </span>
                         <span className="text-xs font-bold text-amber-500">
                           {'★'.repeat(fb.rating)}{'☆'.repeat(5 - fb.rating)}
                         </span>
                       </div>
-                      {fb.comment && <p className="mt-1 text-xs text-slate-600">{fb.comment}</p>}
+                      {fb.comment && <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">{fb.comment}</p>}
                     </div>
                   ))}
                 </div>
@@ -999,30 +1012,30 @@ export default function AdminPanel({
         {/* TAB 4: MENU & HOTEL SETTINGS */}
         {tab === 'menu' && (
           <div className="mt-4 grid gap-4 lg:grid-cols-3">
-            <div className="rounded-2xl border border-slate-200 bg-white p-4">
-              <h2 className="text-sm font-extrabold text-slate-900">Hotel & Table Settings</h2>
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-white/10 dark:bg-[#17171D]">
+              <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">Hotel &amp; Table Settings</h2>
               <form onSubmit={handleSaveHotel} className="mt-3 space-y-2.5">
                 <div>
-                  <label className="text-[11px] font-bold text-slate-600">Hotel Name</label>
+                  <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300">Hotel Name</label>
                   <input
                     type="text"
                     value={hotelForm ? hotelForm.name : hotel.name}
                     onChange={(e) => setHotelForm({ ...(hotelForm || hotel), name: e.target.value })}
-                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-white/15 dark:bg-[#101014] dark:text-white"
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] font-bold text-slate-600">Tagline</label>
+                  <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300">Tagline</label>
                   <input
                     type="text"
                     value={hotelForm ? hotelForm.tagline : hotel.tagline}
                     onChange={(e) => setHotelForm({ ...(hotelForm || hotel), tagline: e.target.value })}
-                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-white/15 dark:bg-[#101014] dark:text-white"
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="text-[11px] font-bold text-slate-600">Tables</label>
+                    <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300">Tables</label>
                     <input
                       type="number"
                       min="1"
@@ -1031,11 +1044,11 @@ export default function AdminPanel({
                       onChange={(e) =>
                         setHotelForm({ ...(hotelForm || hotel), totalTables: Number(e.target.value) })
                       }
-                      className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                      className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-white/15 dark:bg-[#101014] dark:text-white"
                     />
                   </div>
                   <div>
-                    <label className="text-[11px] font-bold text-slate-600">GST %</label>
+                    <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300">GST %</label>
                     <input
                       type="number"
                       min="0"
@@ -1044,61 +1057,61 @@ export default function AdminPanel({
                       onChange={(e) =>
                         setHotelForm({ ...(hotelForm || hotel), gstPercent: Number(e.target.value) })
                       }
-                      className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                      className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-white/15 dark:bg-[#101014] dark:text-white"
                     />
                   </div>
                 </div>
                 <div>
-                  <label className="text-[11px] font-bold text-slate-600">UPI ID (for Instant Pay QR)</label>
+                  <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300">UPI ID (for Instant Pay QR)</label>
                   <input
                     type="text"
                     placeholder="e.g. yourshop@upi"
                     value={hotelForm ? hotelForm.upiId || '' : hotel.upiId || ''}
                     onChange={(e) => setHotelForm({ ...(hotelForm || hotel), upiId: e.target.value })}
-                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-white/15 dark:bg-[#101014] dark:text-white"
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="text-[11px] font-bold text-slate-600">Admin PIN</label>
+                    <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300">Admin PIN</label>
                     <input
                       type="text"
                       maxLength={8}
                       value={hotelForm ? hotelForm.adminPin || '1234' : hotel.adminPin || '1234'}
                       onChange={(e) => setHotelForm({ ...(hotelForm || hotel), adminPin: e.target.value })}
-                      className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                      className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-white/15 dark:bg-[#101014] dark:text-white"
                     />
                   </div>
                   <div>
-                    <label className="text-[11px] font-bold text-slate-600">Kitchen PIN</label>
+                    <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300">Kitchen PIN</label>
                     <input
                       type="text"
                       maxLength={8}
                       value={hotelForm ? hotelForm.kitchenPin || '1234' : hotel.kitchenPin || '1234'}
                       onChange={(e) => setHotelForm({ ...(hotelForm || hotel), kitchenPin: e.target.value })}
-                      className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                      className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-white/15 dark:bg-[#101014] dark:text-white"
                     />
                   </div>
                 </div>
                 <div>
-                  <label className="text-[11px] font-bold text-slate-600">Change Portal Login Password</label>
+                  <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300">Change Portal Login Password</label>
                   <input
                     type="password"
                     placeholder="Enter new password (optional)"
                     value={hotelForm ? hotelForm.ownerPassword || '' : ''}
                     onChange={(e) => setHotelForm({ ...(hotelForm || hotel), ownerPassword: e.target.value })}
-                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-white/15 dark:bg-[#101014] dark:text-white"
                   />
                 </div>
-                <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 space-y-3">
+                <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 space-y-3 dark:border-white/10 dark:bg-[#121217]">
                   {/* Map Circle Protection Toggle */}
                   <div className="flex items-center justify-between">
                     <div>
-                      <span className="flex items-center gap-1.5 text-xs font-extrabold text-slate-900">
+                      <span className="flex items-center gap-1.5 text-xs font-extrabold text-slate-900 dark:text-white">
                         <Shield className="h-3.5 w-3.5 text-orange-500" />
                         Map Circle Geo-Fence (GPS Required)
                       </span>
-                      <p className="text-[10px] text-slate-500">
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400">
                         Customer must allow GPS; orders outside the map circle are blocked &amp; tracked.
                       </p>
                     </div>
@@ -1116,14 +1129,14 @@ export default function AdminPanel({
 
                   {/* Active Circle Banner */}
                   {(hotelForm || hotel).geoFence?.lat ? (
-                    <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-2.5 text-[11px] font-extrabold text-emerald-800">
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-2.5 text-[11px] font-extrabold text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300">
                       🟢 MAP CIRCLE ACTIVE: Orders beyond {(hotelForm || hotel).geoFence?.radiusMeters || 100}m are BLOCKED &amp; Tracked.
-                      <div className="mt-0.5 text-[10px] font-mono font-medium text-emerald-700">
+                      <div className="mt-0.5 text-[10px] font-mono font-medium text-emerald-700 dark:text-emerald-200/80">
                         Center: {Number((hotelForm || hotel).geoFence.lat).toFixed(5)}, {Number((hotelForm || hotel).geoFence.lng).toFixed(5)}
                       </div>
                     </div>
                   ) : (
-                    <div className="rounded-xl border border-amber-300 bg-amber-50 p-2.5 text-[11px] font-bold text-amber-900">
+                    <div className="rounded-xl border border-amber-300 bg-amber-50 p-2.5 text-[11px] font-bold text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300">
                       ⚠️ Pin your restaurant live location on the Map below to activate the circle fence!
                     </div>
                   )}
@@ -1132,20 +1145,20 @@ export default function AdminPanel({
                   <button
                     type="button"
                     onClick={() => setShowMapModal(true)}
-                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 py-3 text-xs font-black text-white shadow-md hover:bg-black active:scale-98 transition"
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 py-3 text-xs font-black text-white shadow-md hover:bg-black active:scale-98 transition dark:bg-orange-500 dark:hover:bg-orange-600"
                   >
-                    <Map className="h-4 w-4 text-orange-400" />
+                    <Map className="h-4 w-4 text-orange-400 dark:text-white" />
                     🗺️ Open Live Map &amp; Set Circle Boundary
                   </button>
 
                   {/* Table Lock (Admin Scan Approval) Toggle */}
-                  <div className="flex items-center justify-between border-t border-slate-200 pt-2.5">
+                  <div className="flex items-center justify-between border-t border-slate-200 pt-2.5 dark:border-white/10">
                     <div>
-                      <span className="flex items-center gap-1.5 text-xs font-extrabold text-slate-900">
+                      <span className="flex items-center gap-1.5 text-xs font-extrabold text-slate-900 dark:text-white">
                         <Lock className="h-3.5 w-3.5 text-orange-500" />
                         Table Lock (Admin Scan Approval)
                       </span>
-                      <p className="text-[10px] text-slate-500">
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400">
                         Every Table QR scan waits for Admin Approve / Deny before opening the menu.
                       </p>
                     </div>
@@ -1162,16 +1175,16 @@ export default function AdminPanel({
                   </div>
 
                   {/* Family Auto-Open Dining Timer Duration */}
-                  <div className="border-t border-slate-200 pt-2.5">
+                  <div className="border-t border-slate-200 pt-2.5 dark:border-white/10">
                     <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-extrabold text-slate-800">
+                      <span className="text-[11px] font-extrabold text-slate-800 dark:text-slate-200">
                         ⏳ Dining Timer (Family Auto-Open Window):
                       </span>
-                      <span className="text-[10px] font-black text-orange-600">
+                      <span className="text-[10px] font-black text-orange-600 dark:text-orange-400">
                         {(hotelForm || hotel).diningSessionMinutes || 60} mins
                       </span>
                     </div>
-                    <p className="text-[10px] text-slate-500">
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400">
                       Same table family members auto-open without OTP until bill turns Green or timer ends.
                     </p>
                     <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -1187,7 +1200,7 @@ export default function AdminPanel({
                           className={`rounded-full px-2.5 py-1 text-[10px] font-bold transition ${
                             Number((hotelForm || hotel).diningSessionMinutes || 60) === mins
                               ? 'bg-orange-500 text-white'
-                              : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+                              : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:bg-[#17171D] dark:text-slate-300'
                           }`}
                         >
                           {mins} mins
@@ -1197,7 +1210,7 @@ export default function AdminPanel({
                   </div>
 
                   {geoStatusMsg && (
-                    <p className="text-[11px] font-bold text-slate-700">{geoStatusMsg}</p>
+                    <p className="text-[11px] font-bold text-slate-700 dark:text-slate-200">{geoStatusMsg}</p>
                   )}
                 </div>
                 {hotelForm && (
@@ -1210,14 +1223,14 @@ export default function AdminPanel({
                 )}
               </form>
 
-              <h3 className="mt-5 border-t border-slate-100 pt-4 text-sm font-extrabold text-slate-900">
+              <h3 className="mt-5 border-t border-slate-100 pt-4 text-sm font-extrabold text-slate-900 dark:border-white/10 dark:text-white">
                 Add Menu Product
               </h3>
               <form onSubmit={handleAddMenu} className="mt-2.5 space-y-2">
                 <select
                   value={newItem.categoryId}
                   onChange={(e) => setNewItem({ ...newItem, categoryId: e.target.value })}
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-white/15 dark:bg-[#101014] dark:text-white"
                 >
                   {categories.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -1230,14 +1243,14 @@ export default function AdminPanel({
                   placeholder="Item name"
                   value={newItem.name}
                   onChange={(e) => setNewItem({ ...newItem, name: e.target.value })}
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-white/15 dark:bg-[#101014] dark:text-white"
                 />
                 <input
                   type="number"
                   placeholder="Price (₹)"
                   value={newItem.price}
                   onChange={(e) => setNewItem({ ...newItem, price: e.target.value })}
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-white/15 dark:bg-[#101014] dark:text-white"
                 />
                 <button
                   type="submit"
@@ -1248,9 +1261,9 @@ export default function AdminPanel({
               </form>
             </div>
 
-            <div className="rounded-2xl border border-slate-200 bg-white p-4 lg:col-span-2">
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 lg:col-span-2 dark:border-white/10 dark:bg-[#17171D]">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
+                <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900 dark:text-white">
                   <Utensils className="h-4 w-4 text-orange-500" /> Menu Items ({menu.length})
                 </h2>
                 {menu.length === 0 && seedDefaultMenu && (
@@ -1264,35 +1277,37 @@ export default function AdminPanel({
                 )}
               </div>
               {menu.length === 0 ? (
-                <div className="mt-4 rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-xs text-slate-500">
+                <div className="mt-4 rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-xs text-slate-500 dark:border-white/15 dark:bg-[#121217] dark:text-slate-400">
                   No dishes in menu yet. Add a product on the left or click &ldquo;Load Sample Menu&rdquo;.
                 </div>
               ) : (
-                <div className="mt-3 divide-y divide-slate-100">
+                <div className="mt-3 divide-y divide-slate-100 dark:divide-white/10">
                   {menu.map((item) => (
                   <div key={item.id} className="flex items-center justify-between gap-2 py-2.5">
                     <div>
-                      <p className="text-xs font-extrabold text-slate-900">
+                      <p className="text-xs font-extrabold text-slate-900 dark:text-white">
                         {item.name}{' '}
-                        <span className="ml-1 text-emerald-700">
+                        <span className="ml-1 text-emerald-700 dark:text-emerald-400">
                           {hotel.currency}
                           {item.price}
                         </span>
                       </p>
-                      <p className="text-[11px] text-slate-500">{item.description}</p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">{item.description}</p>
                     </div>
                     <div className="flex items-center gap-1.5">
                       <button
                         onClick={() => updateMenuItem(item.id, { available: !item.available })}
                         className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${
-                          item.available ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'
+                          item.available
+                            ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
+                            : 'bg-slate-200 text-slate-600 dark:bg-white/10 dark:text-slate-400'
                         }`}
                       >
                         {item.available ? 'In Stock' : 'Out'}
                       </button>
                       <button
                         onClick={() => deleteMenuItem(item.id)}
-                        className="rounded-lg p-1 text-red-500 hover:bg-red-50"
+                        className="rounded-lg p-1 text-red-500 hover:bg-red-50 dark:hover:bg-red-500/15"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -1308,10 +1323,10 @@ export default function AdminPanel({
         {/* TAB 5: PRINTABLE TABLE QR CODES */}
         {tab === 'qrcodes' && (
           <div className="mt-4">
-            <div className="no-print mb-4 flex items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-3.5">
+            <div className="no-print mb-4 flex items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-3.5 dark:border-white/10 dark:bg-[#17171D]">
               <div>
-                <h2 className="text-sm font-extrabold text-slate-900">Table QR Codes</h2>
-                <p className="text-[11px] text-slate-500">Print & place on tables</p>
+                <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">Table QR Codes</h2>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">Print &amp; place on tables</p>
               </div>
               <button
                 onClick={() => window.print()}
@@ -1331,16 +1346,16 @@ export default function AdminPanel({
                 return (
                   <div
                     key={tableNum}
-                    className="flex flex-col items-center rounded-2xl border border-slate-200 bg-white p-4 text-center shadow-2xs"
+                    className="flex flex-col items-center rounded-2xl border border-slate-200 bg-white p-4 text-center shadow-2xs dark:border-white/10 dark:bg-[#17171D]"
                   >
                     <p className="text-[10px] font-extrabold uppercase tracking-wider text-orange-500">
                       ScanQ
                     </p>
-                    <h3 className="mt-0.5 line-clamp-1 text-[11px] font-bold text-slate-800">{hotel.name}</h3>
+                    <h3 className="mt-0.5 line-clamp-1 text-[11px] font-bold text-slate-800 dark:text-slate-100">{hotel.name}</h3>
                     <div className="my-2.5 rounded-xl border border-slate-100 bg-white p-1.5">
                       <QRCodeSVG value={tableUrl} size={110} />
                     </div>
-                    <span className="rounded-full bg-[#141414] px-3 py-1 text-[11px] font-extrabold text-white">
+                    <span className="rounded-full bg-[#141414] px-3 py-1 text-[11px] font-extrabold text-white dark:bg-orange-500">
                       Table No. {tableNum}
                     </span>
                   </div>
@@ -1352,7 +1367,7 @@ export default function AdminPanel({
       </main>
 
       {/* Mobile Bottom Navigation Bar */}
-      <nav className="no-print fixed bottom-0 left-0 right-0 z-40 border-t border-slate-200 bg-white px-2 py-2 shadow-lg">
+      <nav className="no-print fixed bottom-0 left-0 right-0 z-40 border-t border-slate-200 bg-white px-2 py-2 shadow-lg dark:border-white/10 dark:bg-[#141418]">
         <div className="mx-auto flex max-w-md items-center justify-around">
           {[
             { id: 'tables', label: 'Tables', icon: LayoutGrid, badge: pendingApprovals.length },
@@ -1398,10 +1413,10 @@ export default function AdminPanel({
                 setPurgeError(err.message || 'Wrong Admin PIN');
               }
             }}
-            className="w-full max-w-xs rounded-3xl bg-white p-5 text-center shadow-2xl"
+            className="w-full max-w-xs rounded-3xl bg-white p-5 text-center shadow-2xl dark:border dark:border-white/10 dark:bg-[#17171D]"
           >
-            <h3 className="text-sm font-extrabold text-slate-900">Admin PIN Required</h3>
-            <p className="mt-1 text-[11px] text-slate-500">
+            <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">Admin PIN Required</h3>
+            <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
               Enter Owner&apos;s Admin PIN to permanently delete {purgeTarget}.
             </p>
             <input
@@ -1411,9 +1426,9 @@ export default function AdminPanel({
               onChange={(e) => setPurgePin(e.target.value)}
               placeholder="Admin PIN"
               autoFocus
-              className="mt-3 w-full rounded-xl border border-slate-300 py-2.5 text-center text-base font-extrabold tracking-widest"
+              className="mt-3 w-full rounded-xl border border-slate-300 py-2.5 text-center text-base font-extrabold tracking-widest dark:border-white/15 dark:bg-[#101014] dark:text-white"
             />
-            {purgeError && <p className="mt-1.5 text-[11px] font-bold text-red-600">{purgeError}</p>}
+            {purgeError && <p className="mt-1.5 text-[11px] font-bold text-red-600 dark:text-red-400">{purgeError}</p>}
             <div className="mt-4 flex gap-2">
               <button
                 type="submit"
@@ -1424,7 +1439,7 @@ export default function AdminPanel({
               <button
                 type="button"
                 onClick={() => setPurgeTarget(null)}
-                className="rounded-full border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700"
+                className="rounded-full border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700 dark:border-white/15 dark:text-slate-200"
               >
                 Cancel
               </button>
