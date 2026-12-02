@@ -1381,13 +1381,15 @@ export default function CustomerPanel({
         <header className="bg-[#141414] px-4 py-3 text-white shadow-md dark:border-b dark:border-white/10">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2.5">
-              <button
-                onClick={() => (activeTab === 'home' ? navigate('/') : setActiveTab('home'))}
-                className="rounded-lg bg-white/10 p-1.5 text-slate-200 hover:bg-white/20"
-                title="Back"
-              >
-                <ArrowLeft className="h-4 w-4" />
-              </button>
+              {activeTab !== 'home' && (
+                <button
+                  onClick={() => setActiveTab('home')}
+                  className="rounded-lg bg-white/10 p-1.5 text-slate-200 hover:bg-white/20"
+                  title="Back to Table Home"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                </button>
+              )}
               <ScanQLogo size="sm" />
             </div>
 

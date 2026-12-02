@@ -17,8 +17,17 @@ export default function KitchenPanel({
   lastEvent
 }) {
   const [unlocked, setUnlocked] = useState(
-    () => typeof window !== 'undefined' && sessionStorage.getItem('scanq_kitchen') === '1'
+    () =>
+      typeof window !== 'undefined' &&
+      sessionStorage.getItem('scanq_kitchen') === '1' &&
+      Boolean(sessionStorage.getItem(`scanq_auth_kitchen_${slug}`) || sessionStorage.getItem(`scanq_auth_admin_${slug}`))
   );
+
+  React.useEffect(() => {
+    const onExpired = () => setUnlocked(false);
+    window.addEventListener('scanq_auth_expired', onExpired);
+    return () => window.removeEventListener('scanq_auth_expired', onExpired);
+  }, []);
   const [soundOn, setSoundOn] = useState(() => {
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem('scanq_sound');

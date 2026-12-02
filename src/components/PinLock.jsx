@@ -14,7 +14,7 @@ export default function PinLock({ roleLabel, verifyPin, onUnlocked, navigate }) 
       await verifyPin(roleLabel.toLowerCase(), pin);
       onUnlocked();
     } catch {
-      setError('Wrong PIN. Try again (Default: 1234)');
+      setError('Invalid PIN. Please check with restaurant owner.');
     } finally {
       setChecking(false);
     }
@@ -33,7 +33,7 @@ export default function PinLock({ roleLabel, verifyPin, onUnlocked, navigate }) 
           <Lock className="h-6 w-6" />
         </div>
         <h2 className="mt-4 text-lg font-extrabold">ScanQ {roleLabel} Access</h2>
-        <p className="mt-1 text-xs text-slate-400">Enter 4-digit staff PIN to continue (Demo PIN: 1234)</p>
+        <p className="mt-1 text-xs text-slate-400">Enter your staff security PIN to continue</p>
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-3">
           <input

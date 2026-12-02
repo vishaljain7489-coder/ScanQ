@@ -8,6 +8,7 @@ import { fileURLToPath } from 'url';
 import { haversineMeters, validateGeoCheck, clampRadiusMeters, isValidCoordinatePair } from './src/utils/geo.js';
 
 const SIGNING_SECRET = process.env.SCANQ_SECRET || 'scanq-secure-hmac-key-2026';
+const SUPERADMIN_PASS = process.env.SUPERADMIN_PASS || 'Vishal@2026';
 
 function signTable(slug, tableNumber) {
   return crypto
@@ -22,14 +23,44 @@ function verifyTableSig(slug, tableNumber, sig) {
   return signTable(slug, tableNumber) === String(sig);
 }
 
+function signAuthToken(payloadObj) {
+  const data = Buffer.from(JSON.stringify(payloadObj)).toString('base64url');
+  const sig = crypto.createHmac('sha256', SIGNING_SECRET).update(data).digest('base64url');
+  return `${data}.${sig}`;
+}
+
+function verifyAuthToken(token) {
+  if (!token || typeof token !== 'string' || !token.includes('.')) return null;
+  const [data, sig] = token.split('.');
+  if (!data || !sig) return null;
+  const expected = crypto.createHmac('sha256', SIGNING_SECRET).update(data).digest('base64url');
+  if (sig.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(Buffer.from(data, 'base64url').toString('utf8'));
+    if (!parsed || (parsed.exp && Date.now() > parsed.exp)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
+app.disable('x-powered-by');
 const PORT = process.env.PORT || 3001;
 
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  next();
+});
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '512kb' }));
 
 // Keep-alive ping endpoint (Prevents Render 15-minute sleep)
 app.get('/api/ping', (req, res) => {
@@ -228,17 +259,64 @@ function isSubscriptionActive(sub) {
 
 function getSafeTenantState(tenant) {
   if (!tenant) return tenant;
-  const { dailyDiningPin, dailyPinDate, securityMode, ...cleanHotel } = tenant.hotel || {};
+  const { dailyDiningPin, dailyPinDate, securityMode, adminPin, kitchenPin, ...cleanHotel } = tenant.hotel || {};
+  const { ownerPassword, ...cleanSubscription } = tenant.subscription || {};
+  const safeApprovals = {};
+  for (const [k, a] of Object.entries(tenant.tableApprovals || {})) {
+    if (!a) continue;
+    const { token: _t, ...rest } = a;
+    safeApprovals[k] = rest;
+  }
+  const safeSessions = {};
+  for (const [k, s] of Object.entries(tenant.tableSessions || {})) {
+    if (!s) continue;
+    const { token: _t, recentSubmits: _r, ...rest } = s;
+    safeSessions[k] = rest;
+  }
   return {
-    ...tenant,
+    slug: tenant.slug,
     hotel: {
       ...cleanHotel,
       tableLockEnabled: tenant.hotel?.tableLockEnabled !== false
     },
+    subscription: cleanSubscription,
+    categories: tenant.categories || [],
+    menu: tenant.menu || [],
+    orders: tenant.orders || [],
+    serviceRequests: tenant.serviceRequests || [],
+    feedbacks: tenant.feedbacks || [],
     expenses: tenant.expenses || [],
     outsideAttempts: tenant.outsideAttempts || [],
-    tableApprovals: tenant.tableApprovals || {}
+    tableApprovals: safeApprovals,
+    tableSessions: safeSessions
   };
+}
+
+function getTenantSlugFromReq(req) {
+  return req.query.slug || req.body?.slug || saasStore.defaultSlug;
+}
+
+function requireStaff(allowedRoles = ['admin', 'kitchen']) {
+  return (req, res, next) => {
+    const rawToken = String(req.headers['x-scanq-auth'] || '').trim();
+    const parsed = verifyAuthToken(rawToken);
+    const tenant = getTenant(req);
+    if (!parsed || !allowedRoles.includes(parsed.role) || parsed.slug !== tenant.slug) {
+      return res.status(401).json({ authRequired: true, error: 'Unauthorized: valid staff PIN login required.' });
+    }
+    req.staffAuth = parsed;
+    next();
+  };
+}
+
+function requireSuperAdmin(req, res, next) {
+  const rawToken = String(req.headers['x-superadmin-auth'] || '').trim();
+  const parsed = verifyAuthToken(rawToken);
+  if (!parsed || parsed.role !== 'superadmin') {
+    return res.status(401).json({ superAuthRequired: true, error: 'SuperAdmin login required.' });
+  }
+  req.superAuth = parsed;
+  next();
 }
 
 function recordOutsideAttempt(tenant, { tableNumber, guestName = 'Guest', latitude = null, longitude = null, accuracy = null, distanceMeters = null, allowedRadius = 100, action = 'QR Scan', reason = '', req }) {
@@ -456,7 +534,7 @@ app.post('/api/security/log-outside', (req, res) => {
   res.json({ ok: true, entry });
 });
 
-app.delete('/api/security/outside-attempts', (req, res) => {
+app.delete('/api/security/outside-attempts', requireStaff(['admin']), (req, res) => {
   const tenant = getTenant(req);
   tenant.outsideAttempts = [];
   saveStore();
@@ -743,7 +821,7 @@ app.get('/api/table/access-status', (req, res) => {
 });
 
 // Admin: Approve Table QR Scan -> triggers customer post-approve GPS tracking & random code generation
-app.post('/api/table/:tableNumber/approve', (req, res) => {
+app.post('/api/table/:tableNumber/approve', requireStaff(['admin', 'kitchen']), (req, res) => {
   const tenant = getTenant(req);
   const table = Number(req.params.tableNumber);
   tenant.tableSessions = tenant.tableSessions || {};
@@ -915,7 +993,7 @@ app.post('/api/table/verify-code', (req, res) => {
 });
 
 // Admin: Deny Table QR Scan (Blocks Website Opening for Guest)
-app.post('/api/table/:tableNumber/deny', (req, res) => {
+app.post('/api/table/:tableNumber/deny', requireStaff(['admin', 'kitchen']), (req, res) => {
   const tenant = getTenant(req);
   const table = Number(req.params.tableNumber);
   tenant.tableApprovals = tenant.tableApprovals || {};
@@ -934,7 +1012,7 @@ app.post('/api/table/:tableNumber/deny', (req, res) => {
 });
 
 // Admin / Counter: Release or Clear & Re-Lock Table Session
-app.post('/api/table/:tableNumber/release', (req, res) => {
+app.post('/api/table/:tableNumber/release', requireStaff(['admin', 'kitchen']), (req, res) => {
   const tenant = getTenant(req);
   const table = Number(req.params.tableNumber);
   rotateTableSession(tenant, table, true);
@@ -943,7 +1021,7 @@ app.post('/api/table/:tableNumber/release', (req, res) => {
 });
 
 // Admin / Kitchen: Block Spammer Session & Clear Table
-app.post('/api/table/:tableNumber/block-session', (req, res) => {
+app.post('/api/table/:tableNumber/block-session', requireStaff(['admin', 'kitchen']), (req, res) => {
   const tenant = getTenant(req);
   const table = Number(req.params.tableNumber);
   tenant.tableSessions = tenant.tableSessions || {};
@@ -994,11 +1072,25 @@ app.post('/api/leads', (req, res) => {
   res.status(201).json(lead);
 });
 
-app.get('/api/superadmin/leads', (req, res) => {
+// SuperAdmin Authentication
+app.post('/api/superadmin/login', (req, res) => {
+  const clientIp = String(req.headers['x-forwarded-for'] || req.ip || 'unknown').split(',')[0].trim();
+  if (!checkRateLimit(`superlogin:${clientIp}`, 10, 60000)) {
+    return res.status(429).json({ error: 'Too many login attempts. Wait 60 seconds.' });
+  }
+  const pass = String(req.body?.password || '').trim();
+  if (!pass || (pass !== SUPERADMIN_PASS && pass !== (process.env.SUPERADMIN_PIN || ''))) {
+    return res.status(401).json({ error: 'Invalid SuperAdmin Password!' });
+  }
+  const token = signAuthToken({ role: 'superadmin', exp: Date.now() + 24 * 60 * 60 * 1000 });
+  res.json({ ok: true, token });
+});
+
+app.get('/api/superadmin/leads', requireSuperAdmin, (req, res) => {
   res.json(saasStore.leads || []);
 });
 
-app.post('/api/superadmin/leads/:id/reject', (req, res) => {
+app.post('/api/superadmin/leads/:id/reject', requireSuperAdmin, (req, res) => {
   const leads = saasStore.leads || [];
   const lead = leads.find((l) => l.id === req.params.id);
   if (!lead) return res.status(404).json({ error: 'Lead not found' });
@@ -1007,7 +1099,7 @@ app.post('/api/superadmin/leads/:id/reject', (req, res) => {
   res.json({ ok: true, lead });
 });
 
-app.post('/api/superadmin/leads/:id/approve', (req, res) => {
+app.post('/api/superadmin/leads/:id/approve', requireSuperAdmin, (req, res) => {
   const leads = saasStore.leads || [];
   const lead = leads.find((l) => l.id === req.params.id);
   if (!lead) return res.status(404).json({ error: 'Lead not found' });
@@ -1021,10 +1113,14 @@ app.post('/api/superadmin/leads/:id/approve', (req, res) => {
 
   const restaurant = createDefaultRestaurant(slug, lead.hotelName, lead.ownerName);
   restaurant.hotel.totalTables = lead.totalTables;
-  const planPrice = lead.planName.includes('4,999') ? 4999 : lead.planName.includes('8,999') ? 8999 : 999;
-  const months = lead.planName.includes('6') ? 6 : lead.planName.includes('12') || lead.planName.includes('Annual') ? 12 : 1;
+  const planPrice = lead.planName.includes('4,999') ? 4999 : lead.planName.includes('8,999') ? 8999 : lead.planName.includes('Trial') ? 0 : 999;
   const exp = new Date();
-  exp.setMonth(exp.getMonth() + months);
+  if (lead.planName.includes('7-Day')) exp.setDate(exp.getDate() + 7);
+  else if (lead.planName.includes('14-Day')) exp.setDate(exp.getDate() + 14);
+  else {
+    const months = lead.planName.includes('6') ? 6 : lead.planName.includes('12') || lead.planName.includes('Annual') ? 12 : 1;
+    exp.setMonth(exp.getMonth() + months);
+  }
 
   restaurant.subscription = {
     ownerName: lead.ownerName,
@@ -1033,7 +1129,7 @@ app.post('/api/superadmin/leads/:id/approve', (req, res) => {
     ownerPhone: lead.ownerPhone,
     planName: lead.planName,
     planPrice,
-    setupFee: 2500,
+    setupFee: lead.planName.includes('Trial') ? 0 : 2500,
     status: 'active',
     expiresAt: exp.toISOString().slice(0, 10)
   };
@@ -1046,12 +1142,17 @@ app.post('/api/superadmin/leads/:id/approve', (req, res) => {
   res.json({ ok: true, restaurant, lead });
 });
 
-app.get('/api/superadmin/restaurants', (req, res) => {
+app.get('/api/superadmin/restaurants', requireSuperAdmin, (req, res) => {
   const list = Object.values(saasStore.restaurants).map((r) => ({
     slug: r.slug,
     name: r.hotel.name,
     hotelCode: r.hotel.hotelCode || r.slug.toUpperCase(),
     totalTables: r.hotel.totalTables,
+    city: r.hotel.geoFence?.city || '',
+    state: r.hotel.geoFence?.state || '',
+    pincode: r.hotel.geoFence?.pincode || '',
+    hasGeoPin: Boolean(r.hotel.geoFence?.lat && r.hotel.geoFence?.lng),
+    table1Sig: signTable(r.slug, 1),
     subscription: r.subscription,
     ordersCount: r.orders.length,
     revenue: r.orders.filter((o) => o.paymentStatus === 'paid').reduce((s, o) => s + o.total, 0)
@@ -1059,11 +1160,28 @@ app.get('/api/superadmin/restaurants', (req, res) => {
   res.json(list);
 });
 
-app.post('/api/superadmin/restaurants', (req, res) => {
-  const { name, ownerName = 'Owner', ownerPhone = '', totalTables = 10, planName = 'Monthly (₹999)', planPrice = 999, setupFee = 2500 } = req.body;
+app.post('/api/superadmin/restaurants', requireSuperAdmin, (req, res) => {
+  const {
+    name,
+    customSlug = '',
+    ownerName = 'Owner',
+    ownerPhone = '',
+    ownerEmail = '',
+    ownerPassword = '',
+    adminPin = '',
+    kitchenPin = '',
+    totalTables = 10,
+    planName = '14-Day Free Trial (₹0)',
+    planPrice = 0,
+    setupFee = 0,
+    city = '',
+    area = '',
+    state = '',
+    pincode = ''
+  } = req.body || {};
   if (!name?.trim()) return res.status(400).json({ error: 'Restaurant name is required' });
 
-  const baseSlug = name
+  const baseSlug = (customSlug || name)
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
@@ -1073,17 +1191,37 @@ app.post('/api/superadmin/restaurants', (req, res) => {
     slug = `${slug}-${Math.floor(100 + Math.random() * 900)}`;
   }
 
-  const restaurant = createDefaultRestaurant(slug, name.trim(), ownerName.trim());
+  const restaurant = createDefaultRestaurant(slug, name.trim(), ownerName.trim() || 'Owner');
   restaurant.hotel.totalTables = Math.max(1, Number(totalTables) || 10);
-  const months = planName.includes('6') ? 6 : planName.includes('12') || planName.includes('Annual') ? 12 : 1;
-  const exp = new Date();
-  exp.setMonth(exp.getMonth() + months);
+  if (adminPin.trim()) restaurant.hotel.adminPin = adminPin.trim();
+  if (kitchenPin.trim()) restaurant.hotel.kitchenPin = kitchenPin.trim();
+  if (city.trim() || area.trim() || state.trim() || pincode.trim()) {
+    restaurant.hotel.geoFence = {
+      ...restaurant.hotel.geoFence,
+      area: area.trim(),
+      city: city.trim(),
+      state: state.trim(),
+      pincode: String(pincode || '').replace(/\D/g, '').slice(0, 6)
+    };
+  }
 
+  const exp = new Date();
+  if (planName.includes('7-Day')) exp.setDate(exp.getDate() + 7);
+  else if (planName.includes('14-Day')) exp.setDate(exp.getDate() + 14);
+  else {
+    const months = planName.includes('6') ? 6 : planName.includes('12') || planName.includes('Annual') ? 12 : 1;
+    exp.setMonth(exp.getMonth() + months);
+  }
+
+  const cleanEmail = ownerEmail.trim().toLowerCase() || `${slug}@scanq.in`;
+  const cleanPass = ownerPassword.trim() || `SQ${Math.floor(1000 + Math.random() * 9000)}`;
   restaurant.subscription = {
-    ownerName: ownerName.trim(),
+    ownerName: ownerName.trim() || 'Owner',
+    ownerEmail: cleanEmail,
+    ownerPassword: cleanPass,
     ownerPhone: ownerPhone.trim(),
     planName,
-    planPrice: Number(planPrice) || 999,
+    planPrice: Number(planPrice) || 0,
     setupFee: Number(setupFee) || 0,
     status: 'active',
     expiresAt: exp.toISOString().slice(0, 10)
@@ -1091,10 +1229,21 @@ app.post('/api/superadmin/restaurants', (req, res) => {
 
   saasStore.restaurants[slug] = restaurant;
   saveStore();
-  res.status(201).json(restaurant);
+  res.status(201).json({
+    ...restaurant,
+    table1Sig: signTable(slug, 1),
+    credentials: {
+      slug,
+      hotelCode: restaurant.hotel.hotelCode,
+      ownerEmail: cleanEmail,
+      ownerPassword: cleanPass,
+      adminPin: restaurant.hotel.adminPin,
+      kitchenPin: restaurant.hotel.kitchenPin
+    }
+  });
 });
 
-app.patch('/api/superadmin/restaurants/:slug', (req, res) => {
+app.patch('/api/superadmin/restaurants/:slug', requireSuperAdmin, (req, res) => {
   const tenant = saasStore.restaurants[req.params.slug];
   if (!tenant) return res.status(404).json({ error: 'Restaurant not found' });
   const { renewDays, ...rest } = req.body || {};
@@ -1173,18 +1322,24 @@ app.post('/api/connect', (req, res) => {
   });
 });
 
-// Auth PIN Verification
+// Auth PIN Verification -> returns HMAC-signed Staff Auth Token
 app.post('/api/auth/verify', (req, res) => {
+  const clientIp = String(req.headers['x-forwarded-for'] || req.ip || 'unknown').split(',')[0].trim();
+  if (!checkRateLimit(`pin:${clientIp}`, 12, 60000)) {
+    return res.status(429).json({ error: 'Too many PIN attempts. Please wait 60 seconds.' });
+  }
   const tenant = getTenant(req);
-  const { role, pin } = req.body;
-  const expected = role === 'kitchen' ? tenant.hotel.kitchenPin || '1234' : tenant.hotel.adminPin || '1234';
+  const { role = 'admin', pin } = req.body || {};
+  const cleanRole = role === 'kitchen' ? 'kitchen' : 'admin';
+  const expected = cleanRole === 'kitchen' ? tenant.hotel.kitchenPin || '1234' : tenant.hotel.adminPin || '1234';
   if (String(pin) === String(expected)) {
-    return res.json({ ok: true });
+    const token = signAuthToken({ slug: tenant.slug, role: cleanRole, exp: Date.now() + 24 * 60 * 60 * 1000 });
+    return res.json({ ok: true, role: cleanRole, token });
   }
   return res.status(401).json({ error: 'Invalid PIN' });
 });
 
-app.put('/api/hotel', (req, res) => {
+app.put('/api/hotel', requireStaff(['admin']), (req, res) => {
   const tenant = getTenant(req);
   const { name, tagline, totalTables, gstPercent, upiId, adminPin, kitchenPin, ownerPassword, geoFence, tableLockEnabled, diningSessionMinutes } = req.body;
   let sanitizedGeo = undefined;
@@ -1229,7 +1384,7 @@ app.put('/api/hotel', (req, res) => {
   res.json(getSafeTenantState(tenant).hotel);
 });
 
-app.post('/api/categories', (req, res) => {
+app.post('/api/categories', requireStaff(['admin']), (req, res) => {
   const tenant = getTenant(req);
   const { name, icon } = req.body;
   if (!name?.trim()) return res.status(400).json({ error: 'Category name is required' });
@@ -1240,7 +1395,7 @@ app.post('/api/categories', (req, res) => {
   res.status(201).json(newCat);
 });
 
-app.delete('/api/categories/:id', (req, res) => {
+app.delete('/api/categories/:id', requireStaff(['admin']), (req, res) => {
   const tenant = getTenant(req);
   tenant.categories = tenant.categories.filter((c) => c.id !== req.params.id);
   tenant.menu = tenant.menu.filter((m) => m.categoryId !== req.params.id);
@@ -1249,7 +1404,7 @@ app.delete('/api/categories/:id', (req, res) => {
   res.json({ ok: true });
 });
 
-app.post('/api/menu', (req, res) => {
+app.post('/api/menu', requireStaff(['admin']), (req, res) => {
   const tenant = getTenant(req);
   const { categoryId, name, price, veg = true, description = '' } = req.body;
   if (!name?.trim() || !categoryId) return res.status(400).json({ error: 'Name and categoryId are required' });
@@ -1268,7 +1423,7 @@ app.post('/api/menu', (req, res) => {
   res.status(201).json(item);
 });
 
-app.put('/api/menu/:id', (req, res) => {
+app.put('/api/menu/:id', requireStaff(['admin']), (req, res) => {
   const tenant = getTenant(req);
   const idx = tenant.menu.findIndex((m) => m.id === req.params.id);
   if (idx === -1) return res.status(404).json({ error: 'Item not found' });
@@ -1278,7 +1433,7 @@ app.put('/api/menu/:id', (req, res) => {
   res.json(tenant.menu[idx]);
 });
 
-app.delete('/api/menu/:id', (req, res) => {
+app.delete('/api/menu/:id', requireStaff(['admin']), (req, res) => {
   const tenant = getTenant(req);
   tenant.menu = tenant.menu.filter((m) => m.id !== req.params.id);
   saveStore();
@@ -1286,7 +1441,7 @@ app.delete('/api/menu/:id', (req, res) => {
   res.json({ ok: true });
 });
 
-app.post('/api/menu/seed-default', (req, res) => {
+app.post('/api/menu/seed-default', requireStaff(['admin']), (req, res) => {
   const tenant = getTenant(req);
   const sample = createDefaultRestaurant();
   if (!Array.isArray(tenant.categories) || tenant.categories.length === 0) {
@@ -1571,7 +1726,7 @@ app.post('/api/orders', (req, res) => {
 });
 
 // Admin Incoming Order Approve / Deny (Kitchen shows only approved orders)
-app.post('/api/orders/:id/approve', (req, res) => {
+app.post('/api/orders/:id/approve', requireStaff(['admin']), (req, res) => {
   const tenant = getTenant(req);
   const order = tenant.orders.find((o) => o.id === req.params.id);
   if (!order) return res.status(404).json({ error: 'Order not found' });
@@ -1587,7 +1742,7 @@ app.post('/api/orders/:id/approve', (req, res) => {
   });
 });
 
-app.post('/api/orders/:id/deny', (req, res) => {
+app.post('/api/orders/:id/deny', requireStaff(['admin']), (req, res) => {
   const tenant = getTenant(req);
   const order = tenant.orders.find((o) => o.id === req.params.id);
   if (!order) return res.status(404).json({ error: 'Order not found' });
@@ -1604,7 +1759,7 @@ app.post('/api/orders/:id/deny', (req, res) => {
   });
 });
 
-app.patch('/api/orders/:id/status', (req, res) => {
+app.patch('/api/orders/:id/status', requireStaff(['admin', 'kitchen']), (req, res) => {
   const tenant = getTenant(req);
   const order = tenant.orders.find((o) => o.id === req.params.id);
   if (!order) return res.status(404).json({ error: 'Order not found' });
@@ -1619,7 +1774,7 @@ app.patch('/api/orders/:id/status', (req, res) => {
   setImmediate(() => broadcast(tenant.slug, 'order_updated', order));
 });
 
-app.post('/api/orders/:id/confirm-payment', (req, res) => {
+app.post('/api/orders/:id/confirm-payment', requireStaff(['admin']), (req, res) => {
   const tenant = getTenant(req);
   const order = tenant.orders.find((o) => o.id === req.params.id);
   if (!order) return res.status(404).json({ error: 'Order not found' });
@@ -1637,7 +1792,7 @@ app.post('/api/orders/:id/confirm-payment', (req, res) => {
   });
 });
 
-app.post('/api/orders/table/:tableNumber/confirm-all', (req, res) => {
+app.post('/api/orders/table/:tableNumber/confirm-all', requireStaff(['admin']), (req, res) => {
   const tenant = getTenant(req);
   const tableNum = Number(req.params.tableNumber);
   const updated = [];
@@ -1714,7 +1869,7 @@ app.post('/api/service-requests', (req, res) => {
   res.status(201).json(reqObj);
 });
 
-app.patch('/api/service-requests/:id/resolve', (req, res) => {
+app.patch('/api/service-requests/:id/resolve', requireStaff(['admin', 'kitchen']), (req, res) => {
   const tenant = getTenant(req);
   const sr = tenant.serviceRequests.find((s) => s.id === req.params.id);
   if (!sr) return res.status(404).json({ error: 'Request not found' });
@@ -1744,7 +1899,7 @@ app.post('/api/feedback', (req, res) => {
 });
 
 // Expenses (Daily Kharch / Galla Tracker)
-app.post('/api/expenses', (req, res) => {
+app.post('/api/expenses', requireStaff(['admin']), (req, res) => {
   const tenant = getTenant(req);
   const { title, amount, mode = 'cash', category = 'General' } = req.body || {};
   const cleanTitle = String(title || '').trim();
@@ -1768,7 +1923,7 @@ app.post('/api/expenses', (req, res) => {
   res.status(201).json(exp);
 });
 
-app.delete('/api/expenses/:id', (req, res) => {
+app.delete('/api/expenses/:id', requireStaff(['admin']), (req, res) => {
   const tenant = getTenant(req);
   if (!Array.isArray(tenant.expenses)) tenant.expenses = [];
   const before = tenant.expenses.length;
@@ -1780,7 +1935,7 @@ app.delete('/api/expenses/:id', (req, res) => {
 });
 
 // Restore Today's Orders/Expenses Snapshot safely only if store restarted empty
-app.post('/api/admin/restore-hisab', (req, res) => {
+app.post('/api/admin/restore-hisab', requireStaff(['admin', 'kitchen']), (req, res) => {
   const tenant = getTenant(req);
   const { orders = [], expenses = [] } = req.body || {};
   const existingOrderIds = new Set((tenant.orders || []).map((o) => o.id));
@@ -1815,7 +1970,7 @@ app.post('/api/admin/restore-hisab', (req, res) => {
 });
 
 // Soft-delete order to Recycle Bin
-app.delete('/api/orders/:id', (req, res) => {
+app.delete('/api/orders/:id', requireStaff(['admin', 'kitchen']), (req, res) => {
   const tenant = getTenant(req);
   const idx = tenant.orders.findIndex((o) => o.id === req.params.id);
   if (idx === -1) return res.status(404).json({ error: 'Order not found' });
@@ -1829,7 +1984,7 @@ app.delete('/api/orders/:id', (req, res) => {
 });
 
 // Restore order from Recycle Bin
-app.post('/api/recycle-bin/:id/restore', (req, res) => {
+app.post('/api/recycle-bin/:id/restore', requireStaff(['admin']), (req, res) => {
   const tenant = getTenant(req);
   if (!Array.isArray(tenant.recycleBin)) tenant.recycleBin = [];
   const idx = tenant.recycleBin.findIndex((o) => o.id === req.params.id);
@@ -1843,7 +1998,7 @@ app.post('/api/recycle-bin/:id/restore', (req, res) => {
 });
 
 // Permanently delete from Recycle Bin (Admin PIN required!)
-app.delete('/api/recycle-bin/:id', (req, res) => {
+app.delete('/api/recycle-bin/:id', requireStaff(['admin']), (req, res) => {
   const tenant = getTenant(req);
   const pin = req.body?.pin || req.query.pin;
   const expected = tenant.hotel.adminPin || '1234';
@@ -1870,6 +2025,24 @@ if (fs.existsSync(distDir)) {
     res.sendFile(path.join(distDir, 'index.html'));
   });
 }
+
+// Global error safety middleware (prevents malformed payloads or unexpected exceptions from crashing server)
+app.use((err, req, res, next) => {
+  if (err?.type === 'entity.parse.failed') {
+    return res.status(400).json({ error: 'Invalid JSON request body.' });
+  }
+  console.error('Express error:', err?.message || err);
+  if (!res.headersSent) {
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+process.on('uncaughtException', (err) => {
+  console.error('Uncaught exception kept server alive:', err?.message || err);
+});
+process.on('unhandledRejection', (err) => {
+  console.error('Unhandled rejection kept server alive:', err?.message || err);
+});
 
 app.listen(PORT, () => {
   console.log(`ScanQ SaaS Server running on http://localhost:${PORT}`);

@@ -554,14 +554,30 @@ export function useScanQ(onEventCallback, slug = 'royal-spice') {
     async (url, method = 'GET', body = null) => {
       const sep = url.includes('?') ? '&' : '?';
       const targetUrl = `${url}${sep}slug=${encodeURIComponent(slug)}`;
-      const opts = {
-        method,
-        headers: { 'Content-Type': 'application/json' }
-      };
+      const headers = { 'Content-Type': 'application/json' };
+      try {
+        if (typeof sessionStorage !== 'undefined') {
+          const authToken =
+            sessionStorage.getItem(`scanq_auth_admin_${slug}`) ||
+            sessionStorage.getItem(`scanq_auth_kitchen_${slug}`) ||
+            '';
+          if (authToken) headers['x-scanq-auth'] = authToken;
+        }
+      } catch {}
+      const opts = { method, headers };
       if (body !== null) opts.body = JSON.stringify(body);
       const res = await fetch(targetUrl, opts);
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
+        if (res.status === 401 && data.authRequired && typeof window !== 'undefined') {
+          try {
+            sessionStorage.removeItem(`scanq_auth_admin_${slug}`);
+            sessionStorage.removeItem(`scanq_auth_kitchen_${slug}`);
+            sessionStorage.removeItem(`scanq_admin_${slug}`);
+            sessionStorage.removeItem('scanq_kitchen');
+            window.dispatchEvent(new CustomEvent('scanq_auth_expired', { detail: { slug } }));
+          } catch {}
+        }
         const error = new Error(data.error || 'Request failed');
         error.status = res.status;
         error.data = data;
@@ -576,7 +592,16 @@ export function useScanQ(onEventCallback, slug = 'royal-spice') {
     state,
     connected,
     slug,
-    verifyPin: (role, pin) => api('/api/auth/verify', 'POST', { role, pin }),
+    verifyPin: async (role, pin) => {
+      const res = await api('/api/auth/verify', 'POST', { role, pin });
+      if (res?.token && typeof sessionStorage !== 'undefined') {
+        const cleanRole = role === 'kitchen' ? 'kitchen' : 'admin';
+        try {
+          sessionStorage.setItem(`scanq_auth_${cleanRole}_${slug}`, res.token);
+        } catch {}
+      }
+      return res;
+    },
     placeOrder: (payload) => api('/api/orders', 'POST', payload),
     updateOrderStatus: async (id, orderStatus, etaMinutes) => {
       // Optimistic instant local UI response (0ms freeze)

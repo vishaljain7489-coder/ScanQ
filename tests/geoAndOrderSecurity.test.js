@@ -90,20 +90,44 @@ test('Server-side geofence, QR session token, rate limit & Admin approval flow',
       await sleep(250);
     }
 
+    // Step 1 Security Checks: Public /api/state strips secrets & sensitive admin/superadmin routes require auth
+    const anonState = await api('/api/state?slug=royal-spice');
+    assert.equal(anonState.status, 200);
+    assert.equal(anonState.data.hotel?.adminPin, undefined);
+    assert.equal(anonState.data.hotel?.kitchenPin, undefined);
+    assert.equal(anonState.data.subscription?.ownerPassword, undefined);
+
+    const unauthHotel = await api('/api/hotel?slug=royal-spice', 'PUT', { name: 'Hacked Name' });
+    assert.equal(unauthHotel.status, 401);
+
+    const unauthSuper = await api('/api/superadmin/restaurants');
+    assert.equal(unauthSuper.status, 401);
+
+    // Authenticate Admin to receive HMAC staff token
+    const adminLogin = await api('/api/auth/verify?slug=royal-spice', 'POST', { role: 'admin', pin: '1234' });
+    assert.equal(adminLogin.status, 200);
+    assert.ok(adminLogin.data.token, 'Expected HMAC auth token on admin login');
+    const adminHeaders = { 'x-scanq-auth': adminLogin.data.token };
+
     // Configure restaurant GPS boundary via Admin API (Step 2 + India Address/PIN)
-    const hotelUp = await api('/api/hotel?slug=royal-spice', 'PUT', {
-      geoFence: {
-        enabled: true,
-        lat: String(REST_LAT),
-        lng: String(REST_LNG),
-        radiusMeters: 100,
-        maxAccuracyMeters: 100,
-        area: 'Connaught Place',
-        city: 'New Delhi',
-        state: 'Delhi',
-        pincode: '110001'
-      }
-    });
+    const hotelUp = await api(
+      '/api/hotel?slug=royal-spice',
+      'PUT',
+      {
+        geoFence: {
+          enabled: true,
+          lat: String(REST_LAT),
+          lng: String(REST_LNG),
+          radiusMeters: 100,
+          maxAccuracyMeters: 100,
+          area: 'Connaught Place',
+          city: 'New Delhi',
+          state: 'Delhi',
+          pincode: '110001'
+        }
+      },
+      adminHeaders
+    );
     assert.equal(hotelUp.status, 200);
     assert.equal(typeof hotelUp.data.geoFence.lat, 'number');
     assert.equal(hotelUp.data.geoFence.radiusMeters, 100);
@@ -121,7 +145,8 @@ test('Server-side geofence, QR session token, rate limit & Admin approval flow',
       locationTimestamp: Date.now()
     });
     assert.equal(req1.status, 200);
-    const app1 = await api('/api/table/3/approve?slug=royal-spice', 'POST');
+    const app1 = await api('/api/table/3/approve?slug=royal-spice', 'POST', null, adminHeaders);
+    assert.equal(app1.status, 200);
     const gps1 = await api('/api/table/confirm-gps-and-code?slug=royal-spice', 'POST', {
       tableNumber: 3,
       sessionToken: app1.data.sessionToken,
@@ -247,7 +272,11 @@ test('Server-side geofence, QR session token, rate limit & Admin approval flow',
     assert.equal(okZero.data.suspicious, false);
     assert.equal(okZero.data.adminApprovalStatus, 'pending');
 
-    const approvedOrd = await api(`/api/orders/${okZero.data.id}/approve?slug=royal-spice`, 'POST');
+    // Unauthenticated approve MUST fail (401), then Admin token succeeds
+    const unauthApprove = await api(`/api/orders/${okZero.data.id}/approve?slug=royal-spice`, 'POST');
+    assert.equal(unauthApprove.status, 401);
+
+    const approvedOrd = await api(`/api/orders/${okZero.data.id}/approve?slug=royal-spice`, 'POST', null, adminHeaders);
     assert.equal(approvedOrd.status, 200);
     assert.equal(approvedOrd.data.adminApprovalStatus, 'approved');
 
@@ -270,6 +299,39 @@ test('Server-side geofence, QR session token, rate limit & Admin approval flow',
     // Verify all rejected attempts were logged in outsideAttempts
     const st = await api('/api/state?slug=royal-spice');
     assert.ok(st.data.outsideAttempts.length >= 5, `Expected >=5 logged attempts, got ${st.data.outsideAttempts.length}`);
+
+    // SuperAdmin Authentication + Market Trial Onboarding Test
+    const superLogin = await api('/api/superadmin/login', 'POST', {
+      password: process.env.SUPERADMIN_PASS || 'Vishal@2026'
+    });
+    assert.equal(superLogin.status, 200);
+    assert.ok(superLogin.data.token, 'Expected SuperAdmin auth token');
+    const superHeaders = { 'x-superadmin-auth': superLogin.data.token };
+
+    const trialCreate = await api(
+      '/api/superadmin/restaurants',
+      'POST',
+      {
+        name: 'Chai Point Trial',
+        ownerName: 'Rahul Verma',
+        ownerPhone: '9876543210',
+        city: 'Indore',
+        state: 'Madhya Pradesh',
+        pincode: '452001',
+        totalTables: 8,
+        planName: '14-Day Free Trial (₹0)',
+        planPrice: 0,
+        setupFee: 0,
+        adminPin: '4321',
+        kitchenPin: '5678'
+      },
+      superHeaders
+    );
+    assert.equal(trialCreate.status, 201);
+    assert.ok(trialCreate.data.table1Sig, 'Expected signed Table #1 QR token');
+    assert.equal(trialCreate.data.credentials?.adminPin, '4321');
+    assert.equal(trialCreate.data.hotel?.geoFence?.city, 'Indore');
+    assert.equal(trialCreate.data.hotel?.geoFence?.pincode, '452001');
 
     // Case I: Rate limiting per device/IP (>6 order attempts within 60s -> 429)
     let hit429 = false;

@@ -49,7 +49,20 @@ function parseRoute(path) {
 }
 
 export default function App() {
-  const [path, setPath] = useState(() => window.location.pathname);
+  const [path, setPath] = useState(() => {
+    const cur = window.location.pathname;
+    try {
+      const lockedQrPath = sessionStorage.getItem('scanq_qr_guest_path');
+      const hasStaffSession =
+        sessionStorage.getItem('scanq_superadmin_token') ||
+        Object.keys(sessionStorage).some((k) => k.startsWith('scanq_auth_'));
+      if (lockedQrPath && !hasStaffSession && !parseRoute(cur).view.match(/^table$/)) {
+        window.history.replaceState({}, '', lockedQrPath);
+        return lockedQrPath;
+      }
+    } catch {}
+    return cur;
+  });
   const [lastEvent, setLastEvent] = useState(null);
 
   const handleEvent = useCallback((ev) => {
@@ -59,14 +72,51 @@ export default function App() {
   const route = parseRoute(path);
   const scanq = useScanQ(handleEvent, route.slug);
 
+  // Isolate QR customer sessions: prevent navigating away from Table Menu to Landing/Admin/SuperAdmin
   useEffect(() => {
-    const onPopState = () => setPath(window.location.pathname);
+    try {
+      if (route.view === 'table') {
+        const hasStaffSession =
+          sessionStorage.getItem('scanq_superadmin_token') ||
+          Object.keys(sessionStorage).some((k) => k.startsWith('scanq_auth_'));
+        if (!hasStaffSession) {
+          sessionStorage.setItem('scanq_qr_guest_path', path);
+        }
+      }
+    } catch {}
+  }, [route.view, path]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const next = window.location.pathname;
+      try {
+        const lockedQrPath = sessionStorage.getItem('scanq_qr_guest_path');
+        const hasStaffSession =
+          sessionStorage.getItem('scanq_superadmin_token') ||
+          Object.keys(sessionStorage).some((k) => k.startsWith('scanq_auth_'));
+        if (lockedQrPath && !hasStaffSession && parseRoute(next).view !== 'table') {
+          window.history.replaceState({}, '', lockedQrPath);
+          setPath(lockedQrPath);
+          return;
+        }
+      } catch {}
+      setPath(next);
+    };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
   const navigate = (to) => {
     if (to === path) return;
+    try {
+      const lockedQrPath = sessionStorage.getItem('scanq_qr_guest_path');
+      const hasStaffSession =
+        sessionStorage.getItem('scanq_superadmin_token') ||
+        Object.keys(sessionStorage).some((k) => k.startsWith('scanq_auth_'));
+      if (lockedQrPath && !hasStaffSession && parseRoute(to).view !== 'table') {
+        return;
+      }
+    } catch {}
     window.history.pushState({}, '', to);
     setPath(to);
     window.scrollTo(0, 0);

@@ -60,8 +60,17 @@ export default function AdminPanel({
   lastEvent
 }) {
   const [unlocked, setUnlocked] = useState(
-    () => typeof window !== 'undefined' && sessionStorage.getItem(`scanq_admin_${slug}`) === '1'
+    () =>
+      typeof window !== 'undefined' &&
+      sessionStorage.getItem(`scanq_admin_${slug}`) === '1' &&
+      Boolean(sessionStorage.getItem(`scanq_auth_admin_${slug}`))
   );
+
+  React.useEffect(() => {
+    const onExpired = () => setUnlocked(false);
+    window.addEventListener('scanq_auth_expired', onExpired);
+    return () => window.removeEventListener('scanq_auth_expired', onExpired);
+  }, []);
   const { dark, toggleTheme } = useTheme();
   // Mobile-first bottom nav tabs: 'tables' | 'orders' | 'alerts' | 'menu' | 'qrcodes'
   const [tab, setTab] = useState('tables');
@@ -1207,7 +1216,13 @@ export default function AdminPanel({
                         )
                       )}
                       <button
-                        onClick={() => navigate(`/r/${slug}/table/${t.tableNum}`)}
+                        onClick={() =>
+                          navigate(
+                            tableTokens[t.tableNum]
+                              ? `/q/${slug}/${t.tableNum}/${tableTokens[t.tableNum]}`
+                              : `/r/${slug}/table/${t.tableNum}`
+                          )
+                        }
                         className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 transition dark:border-white/15 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10"
                       >
                         View Table <ExternalLink className="h-3.5 w-3.5" />

@@ -839,8 +839,8 @@ export default function LandingHub({ navigate }) {
             <a href="#features" className="hover:text-white transition">Features</a>
             <a href="#security" className="hover:text-white transition">Anti-Fake Shield</a>
             <a href="#pricing" className="hover:text-white transition">Pricing</a>
-            <button onClick={() => navigate('/superadmin')} className="font-bold text-orange-400 hover:underline">
-              Owner Console
+            <button onClick={() => navigate('/connect')} className="font-bold text-orange-400 hover:underline">
+              Partner Login
             </button>
           </div>
 
