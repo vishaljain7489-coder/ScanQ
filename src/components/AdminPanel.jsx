@@ -142,11 +142,32 @@ export default function AdminPanel({
     [tableApprovals]
   );
   const tableLockEnabled = hotel.tableLockEnabled !== false;
+  const [busyApprovalTable, setBusyApprovalTable] = useState(null);
   const [showRecycle, setShowRecycle] = useState(false);
   const [purgeTarget, setPurgeTarget] = useState(null);
   const [purgePin, setPurgePin] = useState('');
   const [purgeError, setPurgeError] = useState('');
   const pendingRequests = serviceRequests.filter((s) => s.status === 'pending');
+
+  const handleApproveTable = async (tNum) => {
+    if (!approveTableAccess || busyApprovalTable === tNum) return;
+    setBusyApprovalTable(tNum);
+    try {
+      await approveTableAccess(tNum);
+    } finally {
+      setBusyApprovalTable(null);
+    }
+  };
+
+  const handleDenyTable = async (tNum) => {
+    if (!denyTableAccess || busyApprovalTable === tNum) return;
+    setBusyApprovalTable(tNum);
+    try {
+      await denyTableAccess(tNum);
+    } finally {
+      setBusyApprovalTable(null);
+    }
+  };
 
   const stats = useMemo(() => {
     let paidAmount = 0;
@@ -372,15 +393,17 @@ export default function AdminPanel({
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => approveTableAccess && approveTableAccess(req.tableNumber)}
-                    className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-500 active:scale-95 transition"
+                    disabled={busyApprovalTable === req.tableNumber}
+                    onClick={() => handleApproveTable(req.tableNumber)}
+                    className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-500 active:scale-95 transition disabled:opacity-50"
                   >
-                    ✅ Approve &amp; Track GPS
+                    {busyApprovalTable === req.tableNumber ? 'Approving...' : '✅ Approve & Track GPS'}
                   </button>
                   <button
                     type="button"
-                    onClick={() => denyTableAccess && denyTableAccess(req.tableNumber)}
-                    className="rounded-xl bg-red-600 px-4 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-red-500 active:scale-95 transition"
+                    disabled={busyApprovalTable === req.tableNumber}
+                    onClick={() => handleDenyTable(req.tableNumber)}
+                    className="rounded-xl bg-red-600 px-4 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-red-500 active:scale-95 transition disabled:opacity-50"
                   >
                     🚫 Deny
                   </button>
@@ -632,14 +655,16 @@ export default function AdminPanel({
                       {isPendingApproval && (
                         <div className="grid grid-cols-2 gap-1.5">
                           <button
-                            onClick={() => approveTableAccess && approveTableAccess(t.tableNum)}
-                            className="rounded-xl bg-emerald-600 py-2 text-[11px] font-extrabold text-white shadow-xs hover:bg-emerald-500"
+                            disabled={busyApprovalTable === t.tableNum}
+                            onClick={() => handleApproveTable(t.tableNum)}
+                            className="rounded-xl bg-emerald-600 py-2 text-[11px] font-extrabold text-white shadow-xs hover:bg-emerald-500 active:scale-95 transition disabled:opacity-50"
                           >
-                            ✅ Approve
+                            {busyApprovalTable === t.tableNum ? '...' : '✅ Approve'}
                           </button>
                           <button
-                            onClick={() => denyTableAccess && denyTableAccess(t.tableNum)}
-                            className="rounded-xl bg-red-600 py-2 text-[11px] font-extrabold text-white shadow-xs hover:bg-red-500"
+                            disabled={busyApprovalTable === t.tableNum}
+                            onClick={() => handleDenyTable(t.tableNum)}
+                            className="rounded-xl bg-red-600 py-2 text-[11px] font-extrabold text-white shadow-xs hover:bg-red-500 active:scale-95 transition disabled:opacity-50"
                           >
                             🚫 Deny
                           </button>
@@ -685,10 +710,11 @@ export default function AdminPanel({
                       ) : (
                         tableLockEnabled && !isPendingApproval && (
                           <button
-                            onClick={() => approveTableAccess && approveTableAccess(t.tableNum)}
-                            className="w-full rounded-xl border border-emerald-200 bg-emerald-50 py-2 text-[11px] font-extrabold text-emerald-800 hover:bg-emerald-100 transition dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300"
+                            disabled={busyApprovalTable === t.tableNum}
+                            onClick={() => handleApproveTable(t.tableNum)}
+                            className="w-full rounded-xl border border-emerald-200 bg-emerald-50 py-2 text-[11px] font-extrabold text-emerald-800 hover:bg-emerald-100 active:scale-95 transition dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300 disabled:opacity-50"
                           >
-                            🔓 Unlock Table Manually
+                            {busyApprovalTable === t.tableNum ? 'Unlocking...' : '🔓 Unlock Table Manually'}
                           </button>
                         )
                       )}

@@ -30,6 +30,31 @@ import {
 import { playChime, notifyBrowser, calcDistanceMeters, speakHindiAlert, attachAudioUnlock, captureAccurateGPS, useTheme } from '../hooks/useScanQ';
 import { QRCodeSVG } from 'qrcode.react';
 
+function safeStorageGet(key, fallback = '') {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return fallback;
+    return window.localStorage.getItem(key) || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function safeStorageSet(key, val) {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(key, val);
+    }
+  } catch {}
+}
+
+function safeStorageRemove(key) {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.removeItem(key);
+    }
+  } catch {}
+}
+
 const ORDER_STEPS = [
   { key: 'placed', label: 'Order Placed' },
   { key: 'received', label: 'In Kitchen' },
@@ -117,10 +142,12 @@ export default function CustomerPanel({
   const [justPlacedOrder, setJustPlacedOrder] = useState(null);
   const [billOrder, setBillOrder] = useState(null);
 
-  // Staff Call state
+  // Staff Call state + anti-spam cooldown lock
   const [selectedService, setSelectedService] = useState('call_waiter');
   const [otherServiceText, setOtherServiceText] = useState('');
   const [sendingService, setSendingService] = useState(false);
+  const [serviceCooldowns, setServiceCooldowns] = useState({});
+  const [cooldownNow, setCooldownNow] = useState(() => Date.now());
 
   // Feedback state
   const [rating, setRating] = useState(5);
@@ -137,18 +164,8 @@ export default function CustomerPanel({
     zone: 'green',
     allowed: 100
   });
-  const [sessionToken, setSessionToken] = useState(() => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem(`resto_session_${slug}_${tableNumber}`) || '';
-    }
-    return '';
-  });
-  const [guestName, setGuestName] = useState(() => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem(`resto_guest_${slug}_${tableNumber}`) || '';
-    }
-    return '';
-  });
+  const [sessionToken, setSessionToken] = useState(() => safeStorageGet(`resto_session_${slug}_${tableNumber}`, ''));
+  const [guestName, setGuestName] = useState(() => safeStorageGet(`resto_guest_${slug}_${tableNumber}`, ''));
   const [accessStatus, setAccessStatus] = useState('checking'); // 'checking' | 'approved' | 'pending' | 'denied'
   const [accessError, setAccessError] = useState('');
   const [gpsTrackedAfterApprove, setGpsTrackedAfterApprove] = useState(false);
@@ -191,12 +208,15 @@ export default function CustomerPanel({
           calcDistanceMeters(gfLat, gfLng, coordsRef.current.lat, coordsRef.current.lng)
         );
         if (dist > allowed) {
-          setGeoCheck({
-            status: 'blocked',
-            distance: dist,
-            allowed,
-            zone: 'out',
-            message: `You are ${dist}m away from the restaurant (Allowed circle: ${allowed}m). Dine-in orders only work inside the restaurant boundary.`
+          setGeoCheck((prev) => {
+            if (prev.status === 'blocked' && prev.distance === dist && prev.allowed === allowed) return prev;
+            return {
+              status: 'blocked',
+              distance: dist,
+              allowed,
+              zone: 'out',
+              message: `You are ${dist}m away from the restaurant (Allowed circle: ${allowed}m). Dine-in orders only work inside the restaurant boundary.`
+            };
           });
           if (!outsideLoggedRef.current && logOutsideAttempt) {
             outsideLoggedRef.current = true;
@@ -214,9 +234,24 @@ export default function CustomerPanel({
         }
         outsideLoggedRef.current = false;
         const zone = dist <= allowed * 0.5 ? 'green' : dist <= allowed * 0.8 ? 'yellow' : 'red';
-        setGeoCheck({ status: 'ok', message: '', subMessage: '', distance: dist, allowed, zone });
+        setGeoCheck((prev) => {
+          if (
+            prev.status === 'ok' &&
+            prev.zone === zone &&
+            prev.allowed === allowed &&
+            prev.distance !== null &&
+            Math.abs(prev.distance - dist) < 3
+          ) {
+            return prev;
+          }
+          return { status: 'ok', message: '', subMessage: '', distance: dist, allowed, zone };
+        });
       } else {
-        setGeoCheck({ status: 'ok', message: '', subMessage: '', distance: null, allowed, zone: 'green' });
+        setGeoCheck((prev) =>
+          prev.status === 'ok' && prev.distance === null
+            ? prev
+            : { status: 'ok', message: '', subMessage: '', distance: null, allowed, zone: 'green' }
+        );
       }
     },
     [tableNumber, gfLat, gfLng, gfRadius, logOutsideAttempt]
@@ -251,7 +286,7 @@ export default function CustomerPanel({
           }
     );
 
-    captureAccurateGPS(4000, (partialFix) => {
+    captureAccurateGPS(2500, (partialFix) => {
       evaluatePosition({
         coords: { latitude: partialFix.lat, longitude: partialFix.lng, accuracy: partialFix.accuracy }
       });
@@ -269,6 +304,9 @@ export default function CustomerPanel({
             zone: 'out',
             message: 'Location permission was denied. Please allow GPS Location in your browser to view the menu and order.'
           });
+        } else if (gfLat == null || gfLng == null) {
+          // If restaurant hasn't pinned map coordinates yet, don't trap indoor users on timeout
+          setGeoCheck({ status: 'ok', message: '', subMessage: '', distance: null, allowed: gfRadius, zone: 'green' });
         } else {
           setGeoCheck({
             status: 'timeout',
@@ -279,7 +317,7 @@ export default function CustomerPanel({
           });
         }
       });
-  }, [gfEnabled, gfRadius, evaluatePosition]);
+  }, [gfEnabled, gfLat, gfLng, gfRadius, evaluatePosition]);
 
   React.useEffect(() => {
     checkGeoFence();
@@ -314,11 +352,11 @@ export default function CustomerPanel({
           existingToken: forceNew ? undefined : sessionToken || undefined
         });
         if (res?.sessionToken) {
-          localStorage.setItem(`resto_session_${slug}_${tableNumber}`, res.sessionToken);
+          safeStorageSet(`resto_session_${slug}_${tableNumber}`, res.sessionToken);
           setSessionToken(res.sessionToken);
         }
         if (res?.guestName) {
-          localStorage.setItem(`resto_guest_${slug}_${tableNumber}`, res.guestName);
+          safeStorageSet(`resto_guest_${slug}_${tableNumber}`, res.guestName);
           setGuestName(res.guestName);
         }
         if (res?.gpsVerifiedOnApprove) setGpsTrackedAfterApprove(true);
@@ -377,7 +415,7 @@ export default function CustomerPanel({
 
   // Poll & watch SSE while waiting for Admin Approval (or Denied -> Released reset)
   React.useEffect(() => {
-    if (accessStatus !== 'pending' && accessStatus !== 'denied') return;
+    if (accessStatus !== 'pending' && accessStatus !== 'denied' && !(accessStatus === 'approved' && !gpsTrackedAfterApprove)) return;
     const poll = setInterval(async () => {
       try {
         const res = await fetch(
@@ -386,26 +424,30 @@ export default function CustomerPanel({
         if (res.ok) {
           const data = await res.json();
           if (data.status === 'approved') {
+            if (data.sessionToken) {
+              safeStorageSet(`resto_session_${slug}_${tableNumber}`, data.sessionToken);
+              setSessionToken(data.sessionToken);
+            }
             setAccessStatus('approved');
             if (data.gpsVerifiedOnApprove) setGpsTrackedAfterApprove(true);
             if (data.passcode) setGeneratedPasscode(data.passcode);
             if (data.codeVerified) setCodeVerified(true);
             if (data.expiresAt) setSessionExpiresAt(data.expiresAt);
-            playChime('success');
+            if (accessStatus === 'pending') playChime('success');
           } else if (data.status === 'denied') {
             setAccessStatus('denied');
           } else if (data.status === 'none' && accessStatus === 'denied') {
             // Admin cleared table; let guest re-request
             accessRequestedRef.current = false;
-            localStorage.removeItem(`resto_session_${slug}_${tableNumber}`);
+            safeStorageRemove(`resto_session_${slug}_${tableNumber}`);
             setSessionToken('');
             setAccessStatus('checking');
           }
         }
       } catch {}
-    }, 3000);
+    }, 2500);
     return () => clearInterval(poll);
-  }, [accessStatus, slug, tableNumber, sessionToken]);
+  }, [accessStatus, gpsTrackedAfterApprove, slug, tableNumber, sessionToken]);
 
   // Real-time SSE notifications
   React.useEffect(() => {
@@ -414,7 +456,8 @@ export default function CustomerPanel({
     if (type === 'order_updated' && payload?.tableNumber === tableNumber) {
       playChime('alert');
       const etaText = payload.etaMinutes ? ` (ETA: ~${payload.etaMinutes} min)` : '';
-      const msg = `Order ${payload.id}: ${payload.orderStatus.toUpperCase()}${etaText}`;
+      const statusText = String(payload.orderStatus || 'updated').toUpperCase();
+      const msg = `Order ${payload.id || ''}: ${statusText}${etaText}`;
       setToast({ title: 'Kitchen Live Update', message: msg, tone: 'orange' });
       notifyBrowser('ScanQ Order Update', msg);
     } else if (type === 'payment_confirmed') {
@@ -429,20 +472,32 @@ export default function CustomerPanel({
       }
     } else if (type === 'service_resolved' && payload?.tableNumber === tableNumber) {
       playChime('success');
+      if (payload?.type) {
+        setServiceCooldowns((prev) => {
+          const next = { ...prev };
+          delete next[payload.type];
+          return next;
+        });
+      }
       setToast({
         title: 'Staff Update',
-        message: `Your request (${payload.label}) has been attended!`,
+        message: `Your request (${payload.label || 'Service'}) has been attended!`,
         tone: 'emerald'
       });
     } else if (type === 'table_access_decided' && payload?.tableNumber === tableNumber) {
       if (payload.status === 'approved') {
+        if (payload.sessionToken) {
+          safeStorageSet(`resto_session_${slug}_${tableNumber}`, payload.sessionToken);
+          setSessionToken(payload.sessionToken);
+        }
+        if (payload.passcode) setGeneratedPasscode(payload.passcode);
         setAccessStatus('approved');
         playChime('success');
       } else if (payload.status === 'denied') {
         setAccessStatus('denied');
       }
     } else if (type === 'table_released' && payload?.tableNumber === tableNumber) {
-      localStorage.removeItem(`resto_session_${slug}_${tableNumber}`);
+      safeStorageRemove(`resto_session_${slug}_${tableNumber}`);
       setSessionToken('');
       setSessionExpiresAt(null);
       setMinutesLeft(null);
@@ -471,11 +526,15 @@ export default function CustomerPanel({
     if (!state) return;
     const ses = state.tableSessions?.[tableNumber];
     const app = state.tableApprovals?.[tableNumber];
-    if (ses?.status === 'occupied' && (ses.codeVerified || (sessionToken && ses?.token === sessionToken))) {
+    if (ses?.status === 'occupied' && (ses.codeVerified || !sessionToken || ses?.token === sessionToken)) {
+      if (ses.token && ses.token !== sessionToken) {
+        safeStorageSet(`resto_session_${slug}_${tableNumber}`, ses.token);
+        setSessionToken(ses.token);
+      }
       setAccessStatus('approved');
       setSessionSettledLocked(false);
       if (ses.gpsVerifiedOnApprove) setGpsTrackedAfterApprove(true);
-      if (ses.gpsVerifiedOnApprove && ses.passcode) setGeneratedPasscode(ses.passcode);
+      if (ses.passcode) setGeneratedPasscode(ses.passcode);
       if (ses.codeVerified) setCodeVerified(true);
       if (ses.expiresAt) setSessionExpiresAt(ses.expiresAt);
     } else if (app && (!sessionToken || app.token === sessionToken)) {
@@ -483,7 +542,7 @@ export default function CustomerPanel({
       else if (app.status === 'denied') setAccessStatus('denied');
       else if (app.status === 'pending') setAccessStatus('pending');
     }
-  }, [state, tableNumber, sessionToken]);
+  }, [state, tableNumber, sessionToken, slug]);
 
   // Auto-countdown timer: re-lock table as soon as dining window ends
   React.useEffect(() => {
@@ -495,7 +554,7 @@ export default function CustomerPanel({
       const diff = sessionExpiresAt - Date.now();
       if (diff <= 0) {
         setMinutesLeft(0);
-        localStorage.removeItem(`resto_session_${slug}_${tableNumber}`);
+        safeStorageRemove(`resto_session_${slug}_${tableNumber}`);
         setSessionToken('');
         setSessionExpiresAt(null);
         setGpsTrackedAfterApprove(false);
@@ -515,7 +574,19 @@ export default function CustomerPanel({
 
   // Step 2 -> Step 3: When Admin approves, immediately track live GPS & generate Random Code Box
   const runPostApproveGpsTrack = React.useCallback(async () => {
-    if (!confirmGpsAndCode || !sessionToken) return;
+    const activeToken =
+      sessionToken ||
+      state?.tableSessions?.[tableNumber]?.token ||
+      safeStorageGet(`resto_session_${slug}_${tableNumber}`, '');
+    if (!confirmGpsAndCode) return;
+    if (!activeToken) {
+      setCodeError('Syncing session approval... please tap again in a second.');
+      return;
+    }
+    if (activeToken !== sessionToken) {
+      safeStorageSet(`resto_session_${slug}_${tableNumber}`, activeToken);
+      setSessionToken(activeToken);
+    }
     setTrackingPostApproveGps(true);
     setCodeError('');
     try {
@@ -526,11 +597,11 @@ export default function CustomerPanel({
       const isFreshCachedFix =
         coordsRef.current?.lat != null &&
         coordsRef.current?.capturedAt &&
-        Date.now() - coordsRef.current.capturedAt < 20000;
+        Date.now() - coordsRef.current.capturedAt < 180000;
 
       if (!isFreshCachedFix && gfEnabled && typeof navigator !== 'undefined' && navigator.geolocation) {
         try {
-          const fix = await captureAccurateGPS(2500);
+          const fix = await captureAccurateGPS(2200);
           lat = fix.lat;
           lng = fix.lng;
           accuracy = fix.accuracy;
@@ -542,7 +613,7 @@ export default function CustomerPanel({
 
       const res = await confirmGpsAndCode({
         tableNumber,
-        sessionToken,
+        sessionToken: activeToken,
         latitude: lat,
         longitude: lng,
         accuracy
@@ -566,7 +637,7 @@ export default function CustomerPanel({
           zone: 'out',
           message: err.message
         });
-      } else if (err.data?.gpsRequired) {
+      } else if (err.data?.gpsRequired && gfLat != null && gfLng != null) {
         setGeoCheck((g) => ({ ...g, status: 'permission_denied', message: err.message }));
       } else {
         setCodeError(err.message);
@@ -574,14 +645,26 @@ export default function CustomerPanel({
     } finally {
       setTrackingPostApproveGps(false);
     }
-  }, [confirmGpsAndCode, sessionToken, tableNumber, state?.hotel?.geoFence?.enabled]);
+  }, [confirmGpsAndCode, sessionToken, state?.tableSessions, tableNumber, slug, gfEnabled, gfLat, gfLng]);
 
   React.useEffect(() => {
-    if (accessStatus === 'approved' && !gpsTrackedAfterApprove && !postGpsTriggeredRef.current && sessionToken) {
+    const activeToken =
+      sessionToken ||
+      state?.tableSessions?.[tableNumber]?.token ||
+      safeStorageGet(`resto_session_${slug}_${tableNumber}`, '');
+    if (accessStatus === 'approved' && !gpsTrackedAfterApprove && !postGpsTriggeredRef.current && activeToken) {
       postGpsTriggeredRef.current = true;
       runPostApproveGpsTrack();
     }
-  }, [accessStatus, gpsTrackedAfterApprove, sessionToken, runPostApproveGpsTrack]);
+  }, [accessStatus, gpsTrackedAfterApprove, sessionToken, state?.tableSessions, tableNumber, slug, runPostApproveGpsTrack]);
+
+  // Cooldown ticker for Call Staff buttons (updates 1s only while a cooldown is active)
+  React.useEffect(() => {
+    const hasActiveCooldown = Object.values(serviceCooldowns).some((until) => until > Date.now());
+    if (!hasActiveCooldown) return;
+    const t = setInterval(() => setCooldownNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [serviceCooldowns]);
 
   React.useEffect(() => {
     if (!toast) return;
@@ -602,6 +685,23 @@ export default function CustomerPanel({
     () => (state?.orders || []).filter((o) => o.tableNumber === tableNumber),
     [state?.orders, tableNumber]
   );
+
+  const pendingTableRequests = useMemo(
+    () => (state?.serviceRequests || []).filter((s) => s.tableNumber === tableNumber && s.status === 'pending'),
+    [state?.serviceRequests, tableNumber]
+  );
+
+  const getServiceLockInfo = (type) => {
+    if (type === 'extra_food') return { locked: false, secondsLeft: 0, isPending: false };
+    const isPending = pendingTableRequests.some((s) => s.type === type);
+    const until = serviceCooldowns[type] || 0;
+    const secondsLeft = until > cooldownNow ? Math.ceil((until - cooldownNow) / 1000) : 0;
+    return {
+      locked: isPending || secondsLeft > 0,
+      secondsLeft,
+      isPending
+    };
+  };
 
   const filteredOrders = useMemo(() => {
     if (orderFilter === 'active') return tableOrders.filter((o) => o.orderStatus !== 'delivered');
@@ -706,11 +806,11 @@ export default function CustomerPanel({
         customerLat,
         customerLng,
         customerAccuracy,
-        sessionToken: sessionToken || (typeof window !== 'undefined' ? localStorage.getItem(`resto_session_${slug}_${tableNumber}`) : undefined)
+        sessionToken: sessionToken || safeStorageGet(`resto_session_${slug}_${tableNumber}`, undefined)
       });
 
       if (order?.sessionToken) {
-        localStorage.setItem(`resto_session_${slug}_${tableNumber}`, order.sessionToken);
+        safeStorageSet(`resto_session_${slug}_${tableNumber}`, order.sessionToken);
         setSessionToken(order.sessionToken);
       }
       setCartError('');
@@ -768,6 +868,8 @@ export default function CustomerPanel({
       setActiveTab('menu');
       return;
     }
+    const lockInfo = getServiceLockInfo(selectedService);
+    if (sendingService || lockInfo.locked) return;
     setSendingService(true);
     try {
       await sendServiceRequest({
@@ -775,14 +877,21 @@ export default function CustomerPanel({
         type: selectedService,
         message: selectedService === 'other' && otherServiceText.trim() ? otherServiceText.trim() : undefined
       });
+      setServiceCooldowns((prev) => ({ ...prev, [selectedService]: Date.now() + 60000 }));
+      setCooldownNow(Date.now());
       setOtherServiceText('');
+      playChime('success');
       setToast({
-        title: 'Request Sent to Staff!',
-        message: `Table #${tableNumber} request received.`,
+        title: 'Request Sent to Staff! ✓',
+        message: `Table #${tableNumber} request received. Staff will attend shortly.`,
         tone: 'emerald'
       });
     } catch (e) {
-      setToast({ title: 'Error', message: e.message, tone: 'red' });
+      if (e.data?.alreadyPending) {
+        setServiceCooldowns((prev) => ({ ...prev, [selectedService]: Date.now() + 45000 }));
+        setCooldownNow(Date.now());
+      }
+      setToast({ title: e.data?.alreadyPending ? 'Already Requested' : 'Error', message: e.message, tone: e.data?.alreadyPending ? 'orange' : 'red' });
     } finally {
       setSendingService(false);
     }
@@ -806,11 +915,17 @@ export default function CustomerPanel({
   };
 
   const enableNotifications = async () => {
-    if ('Notification' in window) {
-      const perm = await Notification.requestPermission();
-      if (perm === 'granted') {
-        setToast({ title: 'Notifications Enabled', message: 'You will get live kitchen alerts!', tone: 'emerald' });
+    try {
+      if (typeof window !== 'undefined' && 'Notification' in window && typeof Notification.requestPermission === 'function') {
+        const perm = await Notification.requestPermission();
+        if (perm === 'granted') {
+          setToast({ title: 'Notifications Enabled', message: 'You will get live kitchen alerts!', tone: 'emerald' });
+          return;
+        }
       }
+      setToast({ title: 'Sound Alerts Active 🔔', message: 'You will hear live updates on this screen.', tone: 'orange' });
+    } catch {
+      setToast({ title: 'Live Alerts Active', message: 'Watch this page for instant kitchen updates.', tone: 'orange' });
     }
   };
 
@@ -949,6 +1064,19 @@ export default function CustomerPanel({
         <div className="mt-4 rounded-2xl border border-red-500/30 bg-red-500/10 p-4 text-xs text-red-200 leading-relaxed">
           {accessError || 'Restaurant Counter ne aapka Table QR scan request deny kar diya hai. Agar aap table par baithe hain to counter staff ko batayein.'}
         </div>
+        <button
+          onClick={() => {
+            safeStorageRemove(`resto_session_${slug}_${tableNumber}`);
+            setSessionToken('');
+            setAccessError('');
+            accessRequestedRef.current = true;
+            setAccessStatus('checking');
+            requestAccessNow(true);
+          }}
+          className="mt-5 rounded-full bg-orange-500 px-6 py-2.5 text-xs font-extrabold text-white hover:bg-orange-600"
+        >
+          Request Counter Again 🔄
+        </button>
       </div>
     );
   }
@@ -1044,11 +1172,19 @@ export default function CustomerPanel({
             setVerifyingCode(true);
             setCodeError('');
             try {
+              const activeToken =
+                sessionToken ||
+                state?.tableSessions?.[tableNumber]?.token ||
+                safeStorageGet(`resto_session_${slug}_${tableNumber}`, '');
               const vRes = await verifyTableCode({
                 tableNumber,
-                sessionToken,
+                sessionToken: activeToken,
                 code: codeInput.trim()
               });
+              if (vRes?.sessionToken) {
+                safeStorageSet(`resto_session_${slug}_${tableNumber}`, vRes.sessionToken);
+                setSessionToken(vRes.sessionToken);
+              }
               if (vRes?.expiresAt) setSessionExpiresAt(vRes.expiresAt);
               setSessionSettledLocked(false);
               setCodeVerified(true);
@@ -1067,7 +1203,10 @@ export default function CustomerPanel({
             maxLength={4}
             inputMode="numeric"
             value={codeInput}
-            onChange={(e) => setCodeInput(e.target.value.replace(/\D/g, ''))}
+            onChange={(e) => {
+              setCodeInput(e.target.value.replace(/\D/g, ''));
+              if (codeError) setCodeError('');
+            }}
             placeholder="Enter 4-Digit Code"
             className="w-full rounded-2xl border border-orange-500/40 bg-white px-4 py-3 text-center font-mono text-xl font-black tracking-[0.4em] text-slate-900 placeholder-slate-400 focus:border-orange-500 focus:outline-none"
           />
@@ -1102,7 +1241,7 @@ export default function CustomerPanel({
               onClick={() => {
                 setSessionSettledLocked(false);
                 setCodeVerified(false);
-                accessRequestedRef.current = false;
+                accessRequestedRef.current = true;
                 postGpsTriggeredRef.current = false;
                 setAccessStatus('checking');
                 requestAccessNow(true);
@@ -1186,12 +1325,12 @@ export default function CustomerPanel({
       {toast && (
         <div className="fixed left-1/2 top-16 z-[100] w-[92%] max-w-sm -translate-x-1/2">
           <div
-            className={`flex items-start justify-between gap-2 rounded-2xl border p-3 shadow-xl ${
+            className={`flex items-start justify-between gap-2 rounded-2xl border p-3 shadow-xl backdrop-blur ${
               toast.tone === 'emerald'
-                ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-500/40 dark:bg-emerald-950/95 dark:text-emerald-200'
                 : toast.tone === 'red'
-                ? 'border-red-300 bg-red-50 text-red-900'
-                : 'border-orange-300 bg-orange-50 text-orange-950'
+                ? 'border-red-300 bg-red-50 text-red-900 dark:border-red-500/40 dark:bg-red-950/95 dark:text-red-200'
+                : 'border-orange-300 bg-orange-50 text-orange-950 dark:border-orange-500/40 dark:bg-[#1E1A16]/95 dark:text-orange-200'
             }`}
           >
             <div>
@@ -1468,8 +1607,8 @@ export default function CustomerPanel({
                     <div>
                       <span className="text-sm font-extrabold text-slate-900 dark:text-white">{order.id}</span>
                       <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                        {new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} •{' '}
-                        {order.paymentMethod.replaceAll('_', ' ')}
+                        {new Date(order.createdAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} •{' '}
+                        {String(order.paymentMethod || 'counter').replace(/_/g, ' ')}
                       </p>
                     </div>
                     <span
@@ -1523,7 +1662,7 @@ export default function CustomerPanel({
 
                   {/* Items Summary */}
                   <div className="mt-4 border-t border-slate-100 pt-3 text-xs text-slate-700 dark:border-white/10 dark:text-slate-300">
-                    {order.items.map((it, i) => (
+                    {(order.items || []).map((it, i) => (
                       <div key={i} className="flex justify-between py-0.5">
                         <span>
                           {it.qty} × {it.name}
@@ -1564,8 +1703,10 @@ export default function CustomerPanel({
         </div>
       )}
 
-      {/* TAB 4: CALL STAFF (2x3 Grid matching Image 1 & 2) */}
-      {activeTab === 'staff' && (
+      {/* TAB 4: CALL STAFF (2x3 Grid with Anti-Spam Button Lock) */}
+      {activeTab === 'staff' && (() => {
+        const selectedLock = getServiceLockInfo(selectedService);
+        return (
         <div className="px-4 pt-5">
           <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs dark:border-white/10 dark:bg-[#17171D]">
             <h2 className="text-center text-base font-extrabold text-slate-900 dark:text-white">What do you need?</h2>
@@ -1584,16 +1725,25 @@ export default function CustomerPanel({
               ].map((opt) => {
                 const Icon = opt.icon;
                 const active = selectedService === opt.id;
+                const optLock = getServiceLockInfo(opt.id);
                 return (
                   <button
                     key={opt.id}
+                    type="button"
                     onClick={() => setSelectedService(opt.id)}
-                    className={`flex flex-col items-center rounded-2xl border p-4 transition ${
+                    className={`relative flex flex-col items-center rounded-2xl border p-4 transition ${
                       active
                         ? 'border-orange-500 bg-orange-50/70 ring-2 ring-orange-500/20 dark:bg-orange-500/15'
+                        : optLock.locked
+                        ? 'border-emerald-300 bg-emerald-50/40 opacity-85 dark:border-emerald-500/30 dark:bg-emerald-500/10'
                         : 'border-slate-200 bg-white hover:bg-slate-50 dark:border-white/10 dark:bg-[#1E1E26] dark:hover:bg-[#252530]'
                     }`}
                   >
+                    {optLock.locked && (
+                      <span className="absolute right-2 top-2 rounded-full bg-emerald-600 px-1.5 py-0.5 text-[9px] font-black text-white">
+                        ✓ Sent
+                      </span>
+                    )}
                     <div className={`flex h-11 w-11 items-center justify-center rounded-full ${opt.color}`}>
                       <Icon className="h-5 w-5" />
                     </div>
@@ -1603,7 +1753,7 @@ export default function CustomerPanel({
               })}
             </div>
 
-            {selectedService === 'other' && (
+            {selectedService === 'other' && !selectedLock.locked && (
               <input
                 type="text"
                 value={otherServiceText}
@@ -1614,19 +1764,45 @@ export default function CustomerPanel({
             )}
 
             <button
+              type="button"
               onClick={handleSendStaffRequest}
-              disabled={sendingService}
-              className="mt-5 w-full rounded-full bg-orange-500 py-3.5 text-sm font-extrabold text-white shadow-md hover:bg-orange-600 disabled:opacity-50"
+              disabled={sendingService || selectedLock.locked}
+              className={`mt-5 w-full rounded-full py-3.5 text-sm font-extrabold text-white shadow-md transition ${
+                selectedLock.locked
+                  ? 'bg-emerald-600/80 cursor-not-allowed opacity-75'
+                  : 'bg-orange-500 hover:bg-orange-600 disabled:opacity-50'
+              }`}
             >
               {selectedService === 'extra_food'
                 ? 'Go to Menu →'
                 : sendingService
                 ? 'Sending...'
+                : selectedLock.locked
+                ? `✓ Request Sent${selectedLock.secondsLeft > 0 ? ` (${selectedLock.secondsLeft}s)` : ' — Staff Notified'}`
                 : 'Send Request'}
             </button>
+
+            {pendingTableRequests.length > 0 && (
+              <div className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3 dark:border-emerald-500/30 dark:bg-emerald-500/10">
+                <p className="text-[11px] font-extrabold text-emerald-800 dark:text-emerald-300">
+                  ⏳ Active Staff Requests ({pendingTableRequests.length})
+                </p>
+                <div className="mt-1.5 space-y-1">
+                  {pendingTableRequests.map((sr) => (
+                    <div key={sr.id} className="flex items-center justify-between text-[11px] font-semibold text-emerald-900 dark:text-emerald-200">
+                      <span>• {sr.label}</span>
+                      <span className="rounded-full bg-emerald-600/20 px-2 py-0.5 text-[9px] font-black text-emerald-700 dark:text-emerald-300">
+                        Notified
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* TAB 5: FEEDBACK (Matches Image 1 & 2) */}
       {activeTab === 'feedback' && (
@@ -2094,7 +2270,7 @@ export default function CustomerPanel({
             </div>
 
             <div className="mt-4 border-y border-dashed border-slate-300 py-3 text-xs dark:border-white/15">
-              {billOrder.items.map((it, i) => (
+              {(billOrder.items || []).map((it, i) => (
                 <div key={i} className="flex justify-between py-1">
                   <span>
                     {it.qty} × {it.name}

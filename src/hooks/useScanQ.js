@@ -168,7 +168,7 @@ export function captureAccurateGPS(durationMs = 5000, onProgress = null) {
           };
           coarseFix = fix;
           if (onProgress) onProgress(fix);
-          if (fix.accuracy <= 15) {
+          if (fix.accuracy <= 35) {
             succeed(fix);
           }
         },
@@ -177,7 +177,7 @@ export function captureAccurateGPS(durationMs = 5000, onProgress = null) {
             fail('Location permission denied. Please allow Location in browser settings.');
           }
         },
-        { enableHighAccuracy: false, maximumAge: 120000, timeout: 15000 }
+        { enableHighAccuracy: false, maximumAge: 120000, timeout: 10000 }
       );
     } catch {
       // ignore
@@ -199,7 +199,7 @@ export function captureAccurateGPS(durationMs = 5000, onProgress = null) {
             bestFix = fix;
             if (onProgress) onProgress(fix);
           }
-          if (acc <= 18 || samples.length >= 4) {
+          if (acc <= 35 || samples.length >= 2) {
             succeed(bestFix || fix);
           }
         },
@@ -208,13 +208,13 @@ export function captureAccurateGPS(durationMs = 5000, onProgress = null) {
             fail('Location permission denied. Please allow Location in browser settings.');
           }
         },
-        { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 }
+        { enableHighAccuracy: true, maximumAge: 10000, timeout: 12000 }
       );
     } catch {
       // ignore
     }
 
-    // 3. Graceful Settle Timer (Always resolves if any location was captured)
+    // 3. Graceful Settle Timer (Resolves fast indoors if any fix was captured)
     timer = setTimeout(() => {
       if (settled) return;
       if (bestFix) {
@@ -224,13 +224,36 @@ export function captureAccurateGPS(durationMs = 5000, onProgress = null) {
       } else {
         fail('Could not acquire GPS lock. Please ensure Device Location (GPS) is turned ON and tap Allow.');
       }
-    }, Math.max(3000, durationMs));
+    }, Math.max(1500, durationMs));
   });
 }
 
 export function notifyBrowser(title, body) {
-  if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+  try {
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    if (Notification.permission !== 'granted') return;
+    if (typeof navigator !== 'undefined' && navigator.serviceWorker?.getRegistration) {
+      navigator.serviceWorker
+        .getRegistration()
+        .then((reg) => {
+          if (reg?.showNotification) {
+            reg.showNotification(title, { body }).catch(() => {});
+          } else {
+            try {
+              new Notification(title, { body });
+            } catch {}
+          }
+        })
+        .catch(() => {
+          try {
+            new Notification(title, { body });
+          } catch {}
+        });
+      return;
+    }
     new Notification(title, { body });
+  } catch {
+    // Never crash React UI on mobile Chrome / WebViews where Notification constructor is disallowed
   }
 }
 
@@ -417,10 +440,13 @@ export function useScanQ(onEventCallback, slug = 'royal-spice') {
       notifyNewActivity(freshState);
 
       const orderSig = (freshState.orders || [])
-        .slice(0, 15)
-        .map((o) => `${o.id}:${o.orderStatus}:${o.paymentStatus}:${o.roundCount || 1}:${o.total}`)
+        .slice(0, 20)
+        .map((o) => `${o.id}:${o.orderStatus}:${o.etaMinutes ?? ''}:${o.paymentStatus}:${o.roundCount || 1}:${o.total}`)
         .join('|');
-      const reqSig = (freshState.serviceRequests || []).filter((r) => r.status === 'pending').length;
+      const reqSig = (freshState.serviceRequests || [])
+        .filter((r) => r.status === 'pending')
+        .map((r) => `${r.id}:${r.type}:${r.tableNumber}`)
+        .join('|');
       const appSig = Object.values(freshState.tableApprovals || {})
         .map((a) => `${a.tableNumber}:${a.status}:${a.requestId}:${a.passcode || ''}:${a.distanceMeters ?? ''}`)
         .join('|');
@@ -588,7 +614,18 @@ export function useScanQ(onEventCallback, slug = 'royal-spice') {
     logOutsideAttempt: (payload) => api('/api/security/log-outside', 'POST', payload),
     clearOutsideAttempts: () => api('/api/security/outside-attempts', 'DELETE'),
     sendServiceRequest: (payload) => api('/api/service-requests', 'POST', payload),
-    resolveServiceRequest: (id) => api(`/api/service-requests/${id}/resolve`, 'PATCH'),
+    resolveServiceRequest: async (id) => {
+      setState((prev) => {
+        if (!prev?.serviceRequests) return prev;
+        return {
+          ...prev,
+          serviceRequests: prev.serviceRequests.map((s) =>
+            s.id === id ? { ...s, status: 'resolved', resolvedAt: new Date().toISOString() } : s
+          )
+        };
+      });
+      return api(`/api/service-requests/${id}/resolve`, 'PATCH');
+    },
     submitFeedback: (payload) => api('/api/feedback', 'POST', payload),
     deleteOrder: (id) => api(`/api/orders/${id}`, 'DELETE'),
     restoreOrder: (id) => api(`/api/recycle-bin/${id}/restore`, 'POST'),

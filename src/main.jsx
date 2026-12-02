@@ -11,21 +11,49 @@ class ErrorBoundary extends React.Component {
   static getDerivedStateFromError(error) {
     return { error };
   }
+  componentDidCatch(error, info) {
+    try {
+      console.error('ScanQ UI ErrorBoundary caught:', error, info);
+    } catch {}
+  }
+  handleResetAndReload = () => {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        Object.keys(localStorage).forEach((k) => {
+          if (k.startsWith('resto_session_')) localStorage.removeItem(k);
+        });
+      }
+    } catch {}
+    window.location.reload();
+  };
   render() {
     if (this.state.error) {
       return (
         <div className="flex min-h-screen flex-col items-center justify-center bg-[#0A0A0C] px-6 text-center text-white">
-          <div className="rounded-2xl border border-orange-500/30 bg-white/5 p-6 max-w-md">
+          <div className="rounded-2xl border border-orange-500/30 bg-white/5 p-6 max-w-md w-full">
             <h1 className="text-lg font-extrabold text-orange-400">ScanQ Recovery Mode</h1>
             <p className="mt-2 text-xs text-slate-300">
-              Something went wrong while rendering the page.
+              A temporary display issue occurred. Tap below to refresh safely.
             </p>
-            <button
-              onClick={() => window.location.reload()}
-              className="mt-4 rounded-full bg-orange-500 px-5 py-2 text-xs font-bold text-white hover:bg-orange-600"
-            >
-              Reload ScanQ
-            </button>
+            {this.state.error?.message && (
+              <p className="mt-2 rounded-lg bg-black/40 px-3 py-1.5 text-[10px] font-mono text-slate-400 break-words">
+                {String(this.state.error.message).slice(0, 140)}
+              </p>
+            )}
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
+              <button
+                onClick={() => this.setState({ error: null })}
+                className="rounded-full bg-orange-500 px-5 py-2 text-xs font-bold text-white hover:bg-orange-600"
+              >
+                Continue
+              </button>
+              <button
+                onClick={this.handleResetAndReload}
+                className="rounded-full border border-white/15 bg-white/10 px-4 py-2 text-xs font-bold text-slate-200 hover:bg-white/20"
+              >
+                Reload Page
+              </button>
+            </div>
           </div>
         </div>
       );

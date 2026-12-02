@@ -306,7 +306,7 @@ export default function KitchenPanel({
                     <div className="text-right">
                       <span className="text-xs font-bold text-slate-300">{order.id}</span>
                       <div className="text-[11px] text-slate-500">
-                        {new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        {new Date(order.createdAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                       </div>
                     </div>
                   </div>
@@ -338,7 +338,7 @@ export default function KitchenPanel({
                           order.spiceLevel === 'low' ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' :
                           'bg-amber-500/20 text-amber-300 border border-amber-500/40'
                         }`}>
-                          🌶️ {order.spiceLevel.toUpperCase()} SPICE
+                          🌶️ {String(order.spiceLevel || 'medium').toUpperCase()} SPICE
                         </span>
                       )}
                       {order.prepType === 'jain' && (
@@ -355,7 +355,7 @@ export default function KitchenPanel({
                   )}
 
                   <div className="mt-3 space-y-2 border-y border-white/10 py-3">
-                    {order.items.map((it, idx) => (
+                    {(order.items || []).map((it, idx) => (
                       <div key={idx} className="flex flex-col text-sm border-b border-white/5 pb-1.5 last:border-b-0 last:pb-0">
                         <div className="flex items-center justify-between">
                           <span className="font-semibold text-white">
@@ -391,7 +391,7 @@ export default function KitchenPanel({
                     <div className="grid grid-cols-2 gap-2">
                       <button
                         onClick={() => updateOrderStatus(order.id, 'received', order.etaMinutes)}
-                        className={`rounded-full py-2 text-xs font-bold ${
+                        className={`rounded-full py-2 text-xs font-bold transition active:scale-95 ${
                           order.orderStatus === 'received'
                             ? 'bg-sky-500 text-slate-950'
                             : 'bg-white/10 text-slate-200 hover:bg-white/20'
@@ -401,7 +401,7 @@ export default function KitchenPanel({
                       </button>
                       <button
                         onClick={() => updateOrderStatus(order.id, 'preparing', order.etaMinutes || 15)}
-                        className={`rounded-full py-2 text-xs font-bold ${
+                        className={`rounded-full py-2 text-xs font-bold transition active:scale-95 ${
                           order.orderStatus === 'preparing'
                             ? 'bg-orange-500 text-white'
                             : 'bg-white/10 text-slate-200 hover:bg-white/20'

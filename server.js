@@ -600,12 +600,28 @@ app.post('/api/table/request-access', (req, res) => {
       });
     }
     if (existingApproval.status === 'pending') {
+      const cleanName = String(guestName || '').trim();
+      if (cleanName && cleanName !== 'Guest' && cleanName !== existingApproval.guestName) {
+        existingApproval.guestName = cleanName;
+      }
+      if (latitude != null && longitude != null) {
+        existingApproval.latitude = latitude;
+        existingApproval.longitude = longitude;
+        existingApproval.distanceMeters = distMeters;
+      }
+      const nowIso = new Date().toISOString();
+      const lastPingMs = existingApproval.lastPingAt ? new Date(existingApproval.lastPingAt).getTime() : 0;
+      if (Date.now() - lastPingMs > 8000) {
+        existingApproval.lastPingAt = nowIso;
+        saveStore();
+        broadcast(tenant.slug, 'table_access_requested', existingApproval);
+      }
       return res.json({
         status: 'pending',
         tableNumber: table,
         sessionToken: existingApproval.token,
         requestId: existingApproval.requestId,
-        distanceMeters: distMeters
+        distanceMeters: distMeters ?? existingApproval.distanceMeters
       });
     }
   }
@@ -836,6 +852,7 @@ app.post('/api/table/verify-code', (req, res) => {
     ok: true,
     codeVerified: true,
     tableNumber: table,
+    sessionToken: session.token,
     expiresAt: session.expiresAt,
     diningSessionMinutes: diningMinutes
   });
@@ -1512,6 +1529,34 @@ app.post('/api/service-requests', (req, res) => {
   if (!tableNumber || !type) {
     return res.status(400).json({ error: 'tableNumber and type are required' });
   }
+  const table = Number(tableNumber);
+  const cleanType = String(type).trim();
+
+  // Prevent repeat spam clicks for the same table & request type
+  const existingPending = (tenant.serviceRequests || []).find(
+    (s) => s.tableNumber === table && s.type === cleanType && s.status === 'pending'
+  );
+  if (existingPending) {
+    return res.status(429).json({
+      alreadyPending: true,
+      request: existingPending,
+      error: 'Request already sent! Staff has been notified for your table.'
+    });
+  }
+
+  const recentDuplicate = (tenant.serviceRequests || []).find(
+    (s) =>
+      s.tableNumber === table &&
+      s.type === cleanType &&
+      Date.now() - new Date(s.createdAt).getTime() < 45000
+  );
+  if (recentDuplicate) {
+    return res.status(429).json({
+      alreadyPending: true,
+      error: 'Please wait a moment before sending the same request again.'
+    });
+  }
+
   const labels = {
     call_waiter: 'Call Waiter (वेटर बुलाया है)',
     clean_table: 'Clean Table (टेबल साफ़ करें)',
@@ -1521,9 +1566,9 @@ app.post('/api/service-requests', (req, res) => {
   };
   const reqObj = {
     id: `SR-${Date.now()}`,
-    tableNumber: Number(tableNumber),
-    type,
-    label: message || labels[type] || type,
+    tableNumber: table,
+    type: cleanType,
+    label: message || labels[cleanType] || cleanType,
     status: 'pending',
     createdAt: new Date().toISOString()
   };
