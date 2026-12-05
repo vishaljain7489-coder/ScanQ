@@ -67,7 +67,7 @@ app.use((req, res, next) => {
   next();
 });
 app.use(cors());
-app.use(express.json({ limit: '512kb' }));
+app.use(express.json({ limit: '4mb' }));
 
 // Keep-alive ping endpoint (Prevents Render 15-minute sleep)
 app.get('/api/ping', (req, res) => {
@@ -1352,7 +1352,7 @@ app.post('/api/auth/verify', (req, res) => {
 
 app.put('/api/hotel', requireStaff(['admin']), (req, res) => {
   const tenant = getTenant(req);
-  const { name, tagline, totalTables, gstPercent, upiId, adminPin, kitchenPin, ownerPassword, geoFence, tableLockEnabled, diningSessionMinutes } = req.body;
+  const { name, tagline, totalTables, gstPercent, upiId, adminPin, kitchenPin, ownerPassword, geoFence, tableLockEnabled, diningSessionMinutes, promoPopup, hotDeals } = req.body;
   let sanitizedGeo = undefined;
   if (geoFence !== undefined) {
     const prevGeo = tenant.hotel?.geoFence || {};
@@ -1390,7 +1390,33 @@ app.put('/api/hotel', requireStaff(['admin']), (req, res) => {
     ...(kitchenPin !== undefined && kitchenPin.trim() ? { kitchenPin: kitchenPin.trim() } : {}),
     ...(sanitizedGeo !== undefined ? { geoFence: sanitizedGeo } : {}),
     ...(tableLockEnabled !== undefined ? { tableLockEnabled: Boolean(tableLockEnabled) } : {}),
-    ...(diningSessionMinutes !== undefined ? { diningSessionMinutes: Math.max(10, Math.min(240, Number(diningSessionMinutes) || 60)) } : {})
+    ...(diningSessionMinutes !== undefined ? { diningSessionMinutes: Math.max(10, Math.min(240, Number(diningSessionMinutes) || 60)) } : {}),
+    ...(promoPopup !== undefined
+      ? {
+          promoPopup: {
+            enabled: Boolean(promoPopup?.enabled),
+            title: String(promoPopup?.title || '').trim().slice(0, 120),
+            subtitle: String(promoPopup?.subtitle || '').trim().slice(0, 240),
+            image: String(promoPopup?.image || '').trim(),
+            ctaText: String(promoPopup?.ctaText || 'Order Now').trim().slice(0, 40),
+            dishId: String(promoPopup?.dishId || '').trim()
+          }
+        }
+      : {}),
+    ...(Array.isArray(hotDeals)
+      ? {
+          hotDeals: hotDeals.slice(0, 12).map((d, idx) => ({
+            id: String(d.id || `deal-${Date.now()}-${idx}`),
+            title: String(d.title || '').trim().slice(0, 80),
+            subtitle: String(d.subtitle || '').trim().slice(0, 140),
+            badge: String(d.badge || 'HOT DEAL').trim().slice(0, 24),
+            image: String(d.image || '').trim(),
+            dishId: String(d.dishId || '').trim(),
+            dealPrice: d.dealPrice !== '' && d.dealPrice != null ? Number(d.dealPrice) : null,
+            active: d.active !== false
+          }))
+        }
+      : {})
   };
   if (ownerPassword !== undefined && ownerPassword.trim()) {
     tenant.subscription.ownerPassword = ownerPassword.trim();
@@ -1422,16 +1448,19 @@ app.delete('/api/categories/:id', requireStaff(['admin']), (req, res) => {
 
 app.post('/api/menu', requireStaff(['admin']), (req, res) => {
   const tenant = getTenant(req);
-  const { categoryId, name, price, veg = true, description = '' } = req.body;
+  const { categoryId, name, price, originalPrice = null, veg = true, description = '', image = '', highlight = '' } = req.body;
   if (!name?.trim() || !categoryId) return res.status(400).json({ error: 'Name and categoryId are required' });
   const item = {
     id: `m-${Date.now()}`,
     categoryId,
     name: name.trim(),
     price: Number(price) || 0,
+    originalPrice: originalPrice ? Number(originalPrice) : null,
     veg: Boolean(veg),
     available: true,
-    description: description.trim()
+    description: description.trim(),
+    image: String(image || '').trim(),
+    highlight: String(highlight || '').trim()
   };
   tenant.menu.push(item);
   saveStore();

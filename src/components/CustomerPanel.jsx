@@ -29,7 +29,10 @@ import {
   LayoutGrid,
   SlidersHorizontal,
   ShoppingBag,
-  ChevronRight
+  ChevronRight,
+  Flame,
+  Languages,
+  Zap
 } from 'lucide-react';
 import { playChime, notifyBrowser, calcDistanceMeters, speakHindiAlert, attachAudioUnlock, captureStrictGPS, useTheme } from '../hooks/useScanQ';
 import { validateGeoCheck } from '../utils/geo';
@@ -96,6 +99,75 @@ function ScanQLogo({ size = 'md' }) {
   );
 }
 
+const TR = {
+  en: {
+    hi: 'Hi',
+    table: 'Table',
+    searchPh: 'Search dishes...',
+    veg: 'Veg',
+    filter: 'Filter',
+    heroTag: 'Fresh',
+    heroTitle: 'Crave Fresh Flavors Today!',
+    orderNow: 'Order Now',
+    allItems: 'All Items',
+    all: 'All',
+    trendingDeals: 'Trending & Hot Deals',
+    popularDishes: 'Popular Dishes',
+    viewAll: 'View All',
+    directBuy: 'Direct Buy',
+    liveOrders: 'Live Orders on Table',
+    trackDesc: 'Tap to track kitchen preparation & bill',
+    track: 'Track',
+    callStaff: 'Call Staff',
+    staffDesc: 'Water, cleaning, waiter',
+    rateDining: 'Rate Dining',
+    rateDesc: 'Share quick feedback',
+    home: 'Home',
+    menu: 'Menu',
+    orders: 'Orders',
+    staff: 'Staff',
+    review: 'Review',
+    viewCart: 'View Cart',
+    added: 'item(s) added',
+    grabOffer: 'Grab Offer & Order',
+    tapDetails: 'Tap for details',
+    soldOut: 'Sold out'
+  },
+  hi: {
+    hi: 'नमस्ते',
+    table: 'टेबल',
+    searchPh: 'अपनी पसंदीदा डिश खोजें...',
+    veg: 'शाकाहारी',
+    filter: 'फ़िल्टर',
+    heroTag: 'ताज़ा',
+    heroTitle: 'आज ताज़े स्वाद का आनंद लें!',
+    orderNow: 'अभी ऑर्डर करें',
+    allItems: 'सभी आइटम',
+    all: 'सभी',
+    trendingDeals: 'ट्रेंडिंग और हॉट डील्स',
+    popularDishes: 'लोकप्रिय डिशेज',
+    viewAll: 'सभी देखें',
+    directBuy: 'तुरंत खरीदें',
+    liveOrders: 'टेबल के लाइव ऑर्डर',
+    trackDesc: 'किचन स्टेटस और बिल देखने के लिए टैप करें',
+    track: 'ट्रैक करें',
+    callStaff: 'स्टाफ बुलाएं',
+    staffDesc: 'पानी, सफाई, वेटर',
+    rateDining: 'रेटिंग दें',
+    rateDesc: 'अपना अनुभव साझा करें',
+    home: 'होम',
+    menu: 'मेनू',
+    orders: 'ऑर्डर',
+    staff: 'स्टाफ',
+    review: 'रिव्यू',
+    viewCart: 'कार्ट देखें',
+    added: 'आइटम जोड़े गए',
+    grabOffer: 'ऑफर लें और ऑर्डर करें',
+    tapDetails: 'डिटेल देखें',
+    soldOut: 'उपलब्ध नहीं'
+  }
+};
+
 export default function CustomerPanel({
   tableNumber,
   tableSig = null,
@@ -130,6 +202,14 @@ export default function CustomerPanel({
   const [activeCategory, setActiveCategory] = useState('all');
   const [search, setSearch] = useState('');
   const [vegOnly, setVegOnly] = useState(false);
+  const [lang, setLang] = useState(() => safeStorageGet('scanq_lang', 'en'));
+  const t = TR[lang === 'hi' ? 'hi' : 'en'];
+  const toggleLang = () => {
+    const next = lang === 'hi' ? 'en' : 'hi';
+    setLang(next);
+    safeStorageSet('scanq_lang', next);
+  };
+  const [promoDismissed, setPromoDismissed] = useState(false);
   const [cart, setCart] = useState({});
   const [itemNotes, setItemNotes] = useState({});
   const [selectedDish, setSelectedDish] = useState(null);
@@ -1408,7 +1488,7 @@ export default function CustomerPanel({
               )}
               <div className="min-w-0">
                 <p className="truncate text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                  Hi, {guestName || 'Guest'} 👋 • Table #{tableNumber}
+                  {t.hi}, {guestName || 'Guest'} 👋 • {t.table} #{tableNumber}
                   {minutesLeft != null && !sessionSettledLocked ? ` (${minutesLeft}m)` : ''}
                 </p>
                 <h1 className="truncate text-sm font-extrabold tracking-tight text-slate-900 dark:text-white">
@@ -1418,6 +1498,14 @@ export default function CustomerPanel({
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                onClick={toggleLang}
+                className="flex h-10 items-center gap-1 rounded-2xl border border-slate-200/80 bg-white px-2.5 text-[11px] font-extrabold text-slate-700 shadow-2xs hover:bg-slate-50 transition dark:border-white/10 dark:bg-[#17171D] dark:text-slate-200"
+                title="Switch English / Hindi"
+              >
+                <Languages className="h-3.5 w-3.5 text-orange-500" />
+                {lang === 'hi' ? 'EN' : 'हिं'}
+              </button>
               <button
                 onClick={toggleTheme}
                 className="flex h-10 w-10 items-center justify-center rounded-2xl border border-slate-200/80 bg-white text-slate-700 shadow-2xs hover:bg-slate-50 transition dark:border-white/10 dark:bg-[#17171D] dark:text-amber-300"
@@ -1496,7 +1584,27 @@ export default function CustomerPanel({
       )}
 
       {/* TAB 1: EDITORIAL HOME / DISCOVERY PAGE */}
-      {activeTab === 'home' && (
+      {activeTab === 'home' && (() => {
+        const activeHotDeals = (Array.isArray(hotel.hotDeals) ? hotel.hotDeals : []).filter((d) => d.active !== false);
+        const highlightedDishes = menu.filter(
+          (m) => m.available !== false && (m.highlight === 'trending' || m.highlight === 'hot_deal')
+        );
+        const directBuy = (dishId) => {
+          if (!dishId) {
+            setActiveTab('menu');
+            return;
+          }
+          updateQty(dishId, 1);
+          setCartOpen(true);
+        };
+        const badgeLabel = (h, idx) => {
+          if (h === 'trending') return '🔥 Trending';
+          if (h === 'hot_deal') return '⚡ Hot Deal';
+          if (h === 'bestseller') return '⭐ Bestseller';
+          if (h === 'chef_special') return '👨‍🍳 Special';
+          return idx === 0 ? 'Bestseller' : idx === 1 ? 'Popular' : null;
+        };
+        return (
         <div className="px-4 pt-3.5 space-y-5">
           {/* Search + Veg Filter Pill Row */}
           <div className="flex items-center gap-2">
@@ -1509,7 +1617,7 @@ export default function CustomerPanel({
                   setSearch(e.target.value);
                   if (e.target.value.trim()) setActiveTab('menu');
                 }}
-                placeholder={`Search dishes at ${hotel.name}...`}
+                placeholder={t.searchPh}
                 className="w-full rounded-2xl border border-slate-200/80 bg-white py-2.5 pl-10 pr-4 text-xs font-medium text-slate-900 shadow-2xs focus:border-orange-400 focus:outline-none dark:border-white/10 dark:bg-[#17171D] dark:text-white dark:placeholder-slate-500"
               />
             </div>
@@ -1534,10 +1642,10 @@ export default function CustomerPanel({
           <div className="relative overflow-hidden rounded-[26px] bg-gradient-to-br from-[#7F1D1D] via-[#B91C1C] to-[#EA580C] p-5 text-white shadow-lg">
             <div className="relative z-10 max-w-[66%]">
               <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-200 backdrop-blur-xs">
-                🔥 Table #{tableNumber} • Fresh
+                🔥 {t.table} #{tableNumber} • {t.heroTag}
               </span>
               <h2 className="mt-2.5 text-xl font-black leading-tight tracking-tight">
-                Crave Fresh Flavors Today!
+                {t.heroTitle}
               </h2>
               <p className="mt-1.5 text-[11px] leading-relaxed text-orange-100/90 line-clamp-2">
                 {hotel.tagline || 'Handcrafted kitchen specials served hot straight to your table.'}
@@ -1546,7 +1654,7 @@ export default function CustomerPanel({
                 onClick={() => setActiveTab('menu')}
                 className="mt-3.5 inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-2 text-xs font-extrabold text-[#B91C1C] shadow-md transition hover:bg-orange-50 active:scale-95"
               >
-                Order Now <ChevronRight className="h-3.5 w-3.5" />
+                {t.orderNow} <ChevronRight className="h-3.5 w-3.5" />
               </button>
             </div>
             <div className="pointer-events-none absolute -bottom-4 -right-3 flex h-36 w-36 items-center justify-center rounded-full bg-white/10 text-7xl shadow-inner backdrop-blur-xs">
@@ -1573,7 +1681,7 @@ export default function CustomerPanel({
                 >
                   🍽️
                 </div>
-                <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">All Items</span>
+                <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">{t.allItems}</span>
               </button>
               {categories.map((cat) => (
                 <button
@@ -1601,18 +1709,124 @@ export default function CustomerPanel({
             </div>
           </div>
 
-          {/* Popular Dishes Horizontal Showcase */}
-          {menu.length > 0 && (
+          {/* Trending & Hot Deals (Direct Purchase Cards) */}
+          {(activeHotDeals.length > 0 || highlightedDishes.length > 0) && (
             <div>
               <div className="flex items-center justify-between">
-                <h3 className="text-sm font-extrabold tracking-tight text-slate-900 dark:text-white">
-                  Popular Dishes
+                <h3 className="flex items-center gap-1.5 text-sm font-extrabold tracking-tight text-slate-900 dark:text-white">
+                  <Flame className="h-4 w-4 text-orange-500" /> {t.trendingDeals}
                 </h3>
                 <button
                   onClick={() => setActiveTab('menu')}
                   className="inline-flex items-center gap-0.5 text-xs font-bold text-orange-600 hover:underline dark:text-orange-400"
                 >
-                  View All <ChevronRight className="h-3.5 w-3.5" />
+                  {t.viewAll} <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <div className="mt-2.5 flex gap-3 overflow-x-auto pb-2 no-scrollbar">
+                {activeHotDeals.map((deal) => {
+                  const linked = menu.find((m) => m.id === deal.dishId);
+                  return (
+                    <div
+                      key={deal.id}
+                      className="flex w-56 shrink-0 flex-col justify-between overflow-hidden rounded-2xl border border-orange-200 bg-gradient-to-br from-orange-50 to-amber-50 p-3 shadow-xs dark:border-orange-500/30 dark:from-[#211510] dark:to-[#17171D]"
+                    >
+                      <div className="relative h-24 overflow-hidden rounded-xl bg-white/60 dark:bg-black/30">
+                        {deal.image || linked?.image ? (
+                          <img
+                            src={deal.image || linked?.image}
+                            alt={deal.title}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-full w-full items-center justify-center text-4xl">🔥</div>
+                        )}
+                        <span className="absolute left-2 top-2 rounded-md bg-red-600 px-2 py-0.5 text-[9px] font-black uppercase text-white shadow-xs">
+                          {deal.badge || 'HOT DEAL'}
+                        </span>
+                      </div>
+                      <div className="mt-2">
+                        <h4 className="line-clamp-1 text-xs font-extrabold text-slate-900 dark:text-white">
+                          {deal.title}
+                        </h4>
+                        {linked && (
+                          <p className="text-[11px] font-bold text-orange-700 dark:text-orange-300">
+                            {hotel.currency}
+                            {linked.price}
+                          </p>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => directBuy(deal.dishId)}
+                        className="mt-2 flex w-full items-center justify-center gap-1 rounded-xl bg-orange-600 py-1.5 text-[11px] font-extrabold text-white shadow-xs hover:bg-orange-700 active:scale-95 transition"
+                      >
+                        <Zap className="h-3 w-3" /> {t.directBuy}
+                      </button>
+                    </div>
+                  );
+                })}
+
+                {highlightedDishes.map((item) => {
+                  const emoji = DISH_EMOJI[item.categoryId] || '🍽️';
+                  return (
+                    <div
+                      key={`hl-${item.id}`}
+                      className="flex w-44 shrink-0 flex-col justify-between rounded-2xl border border-orange-200 bg-white p-2.5 shadow-xs dark:border-orange-500/30 dark:bg-[#17171D]"
+                    >
+                      <div onClick={() => openDishDetail(item)} className="cursor-pointer">
+                        <div className="relative flex h-24 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-[#FFF4E8] to-[#FDE6CE] text-4xl dark:from-orange-500/15 dark:to-amber-500/10">
+                          {item.image ? (
+                            <img src={item.image} alt={item.name} className="h-full w-full object-cover" />
+                          ) : (
+                            emoji
+                          )}
+                          <span className="absolute left-2 top-2 rounded-md bg-red-600 px-1.5 py-0.5 text-[9px] font-black uppercase text-white">
+                            {item.highlight === 'hot_deal' ? '⚡ Hot Deal' : '🔥 Trending'}
+                          </span>
+                        </div>
+                        <h4 className="mt-2 line-clamp-1 text-xs font-extrabold text-slate-900 dark:text-white">
+                          {item.name}
+                        </h4>
+                        <div className="mt-0.5 flex items-center gap-1.5">
+                          <span className="text-xs font-black text-slate-900 dark:text-white">
+                            {hotel.currency}
+                            {item.price}
+                          </span>
+                          {item.originalPrice && Number(item.originalPrice) > Number(item.price) && (
+                            <span className="text-[10px] text-slate-400 line-through">
+                              {hotel.currency}
+                              {item.originalPrice}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => directBuy(item.id)}
+                        className="mt-2 flex w-full items-center justify-center gap-1 rounded-xl bg-orange-600 py-1.5 text-[11px] font-extrabold text-white hover:bg-orange-700 active:scale-95 transition"
+                      >
+                        <Zap className="h-3 w-3" /> {t.directBuy}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Popular Dishes Horizontal Showcase */}
+          {menu.length > 0 && (
+            <div>
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-extrabold tracking-tight text-slate-900 dark:text-white">
+                  {t.popularDishes}
+                </h3>
+                <button
+                  onClick={() => setActiveTab('menu')}
+                  className="inline-flex items-center gap-0.5 text-xs font-bold text-orange-600 hover:underline dark:text-orange-400"
+                >
+                  {t.viewAll} <ChevronRight className="h-3.5 w-3.5" />
                 </button>
               </div>
               <div className="mt-2.5 flex gap-3 overflow-x-auto pb-2 no-scrollbar">
@@ -1622,25 +1836,32 @@ export default function CustomerPanel({
                   .map((item, idx) => {
                     const qty = cart[item.id] || 0;
                     const emoji = DISH_EMOJI[item.categoryId] || '🍽️';
+                    const bLabel = badgeLabel(item.highlight, idx);
                     return (
                       <div
                         key={item.id}
                         className="flex w-40 shrink-0 flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-2.5 shadow-xs dark:border-white/10 dark:bg-[#17171D]"
                       >
                         <div onClick={() => openDishDetail(item)} className="cursor-pointer">
-                          <div className="relative flex h-24 items-center justify-center rounded-xl bg-gradient-to-br from-[#FFF4E8] to-[#FDE6CE] text-4xl dark:from-orange-500/15 dark:to-amber-500/10">
-                            {emoji}
-                            <span
-                              className={`absolute left-2 top-2 rounded-md px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide text-white ${
-                                idx === 0
-                                  ? 'bg-[#B91C1C]'
-                                  : idx === 1
-                                    ? 'bg-amber-500 text-slate-950'
-                                    : 'bg-orange-600'
-                              }`}
-                            >
-                              {idx === 0 ? 'Bestseller' : idx === 1 ? 'Popular' : item.veg ? 'Pure Veg' : 'Special'}
-                            </span>
+                          <div className="relative flex h-24 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-[#FFF4E8] to-[#FDE6CE] text-4xl dark:from-orange-500/15 dark:to-amber-500/10">
+                            {item.image ? (
+                              <img src={item.image} alt={item.name} className="h-full w-full object-cover" />
+                            ) : (
+                              emoji
+                            )}
+                            {bLabel && (
+                              <span
+                                className={`absolute left-2 top-2 rounded-md px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide text-white ${
+                                  idx === 0
+                                    ? 'bg-[#B91C1C]'
+                                    : idx === 1
+                                      ? 'bg-amber-500 text-slate-950'
+                                      : 'bg-orange-600'
+                                }`}
+                              >
+                                {bLabel}
+                              </span>
+                            )}
                             <span
                               className={`absolute right-2 top-2 h-2.5 w-2.5 rounded-xs border ${
                                 item.veg ? 'border-emerald-600 bg-emerald-500' : 'border-red-600 bg-red-500'
@@ -1656,10 +1877,18 @@ export default function CustomerPanel({
                         </div>
 
                         <div className="mt-2 flex items-center justify-between">
-                          <span className="text-sm font-black text-slate-900 dark:text-white">
-                            {hotel.currency}
-                            {item.price}
-                          </span>
+                          <div className="flex items-baseline gap-1">
+                            <span className="text-sm font-black text-slate-900 dark:text-white">
+                              {hotel.currency}
+                              {item.price}
+                            </span>
+                            {item.originalPrice && Number(item.originalPrice) > Number(item.price) && (
+                              <span className="text-[10px] text-slate-400 line-through">
+                                {hotel.currency}
+                                {item.originalPrice}
+                              </span>
+                            )}
+                          </div>
                           {qty === 0 ? (
                             <button
                               onClick={() => updateQty(item.id, 1)}
@@ -1694,14 +1923,14 @@ export default function CustomerPanel({
             >
               <div>
                 <p className="text-xs font-extrabold text-orange-900 dark:text-orange-200">
-                  Live Orders on Table #{tableNumber}
+                  {t.liveOrders} #{tableNumber}
                 </p>
                 <p className="mt-0.5 text-[11px] text-orange-700 dark:text-orange-300/80">
-                  Tap to track kitchen preparation &amp; bill
+                  {t.trackDesc}
                 </p>
               </div>
               <span className="rounded-full bg-orange-600 px-3 py-1 text-xs font-extrabold text-white shadow-xs">
-                Track ({tableOrders.length})
+                {t.track} ({tableOrders.length})
               </span>
             </div>
           )}
@@ -1716,8 +1945,8 @@ export default function CustomerPanel({
                 <UserRoundCheck className="h-5 w-5" />
               </div>
               <div>
-                <p className="text-xs font-extrabold text-slate-900 dark:text-white">Call Staff</p>
-                <p className="text-[10px] text-slate-500 dark:text-slate-400">Water, cleaning, waiter</p>
+                <p className="text-xs font-extrabold text-slate-900 dark:text-white">{t.callStaff}</p>
+                <p className="text-[10px] text-slate-500 dark:text-slate-400">{t.staffDesc}</p>
               </div>
             </button>
             <button
@@ -1728,13 +1957,14 @@ export default function CustomerPanel({
                 <Star className="h-5 w-5" />
               </div>
               <div>
-                <p className="text-xs font-extrabold text-slate-900 dark:text-white">Rate Dining</p>
-                <p className="text-[10px] text-slate-500 dark:text-slate-400">Share quick feedback</p>
+                <p className="text-xs font-extrabold text-slate-900 dark:text-white">{t.rateDining}</p>
+                <p className="text-[10px] text-slate-500 dark:text-slate-400">{t.rateDesc}</p>
               </div>
             </button>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* TAB 2: MENU & ADD TO CART */}
       {activeTab === 'menu' && (
@@ -1747,7 +1977,7 @@ export default function CustomerPanel({
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search for dishes..."
+                placeholder={t.searchPh}
                 className="w-full rounded-2xl border border-slate-200/80 bg-white py-2.5 pl-10 pr-4 text-sm text-slate-900 shadow-2xs focus:border-orange-400 focus:outline-none dark:border-white/10 dark:bg-[#17171D] dark:text-white dark:placeholder-slate-500"
               />
             </div>
@@ -1761,7 +1991,7 @@ export default function CustomerPanel({
               }`}
             >
               <SlidersHorizontal className="h-3.5 w-3.5" />
-              {vegOnly ? 'Veg' : 'Filter'}
+              {vegOnly ? t.veg : t.filter}
             </button>
           </div>
 
@@ -1785,7 +2015,7 @@ export default function CustomerPanel({
                   activeCategory === 'all' ? 'text-orange-600 dark:text-orange-400' : 'text-slate-600 dark:text-slate-300'
                 }`}
               >
-                All
+                {t.all}
               </span>
             </button>
             {categories.map((cat) => (
@@ -1834,6 +2064,20 @@ export default function CustomerPanel({
               {filteredMenu.map((item, idx) => {
                 const qty = cart[item.id] || 0;
                 const emoji = DISH_EMOJI[item.categoryId] || '🍽️';
+                const tag =
+                  item.highlight === 'trending'
+                    ? '🔥 Trending'
+                    : item.highlight === 'hot_deal'
+                      ? '⚡ Hot Deal'
+                      : item.highlight === 'bestseller'
+                        ? '⭐ Bestseller'
+                        : item.highlight === 'chef_special'
+                          ? '👨‍🍳 Special'
+                          : idx === 0
+                            ? 'Bestseller'
+                            : idx === 1
+                              ? 'Popular'
+                              : '';
                 return (
                   <div
                     key={item.id}
@@ -1842,15 +2086,21 @@ export default function CustomerPanel({
                     }`}
                   >
                     <div onClick={() => item.available && openDishDetail(item)} className="cursor-pointer">
-                      <div className="relative flex h-24 items-center justify-center rounded-xl bg-gradient-to-br from-[#FFF4E8] to-[#FDE6CE] text-4xl dark:from-orange-500/15 dark:to-amber-500/10">
-                        {emoji}
-                        {idx < 2 && (
+                      <div className="relative flex h-24 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-[#FFF4E8] to-[#FDE6CE] text-4xl dark:from-orange-500/15 dark:to-amber-500/10">
+                        {item.image ? (
+                          <img src={item.image} alt={item.name} className="h-full w-full object-cover" />
+                        ) : (
+                          emoji
+                        )}
+                        {tag && (
                           <span
                             className={`absolute left-2 top-2 rounded-md px-1.5 py-0.5 text-[9px] font-black uppercase text-white ${
-                              idx === 0 ? 'bg-[#B91C1C]' : 'bg-amber-500 text-slate-950'
+                              idx === 0 || item.highlight === 'hot_deal' || item.highlight === 'trending'
+                                ? 'bg-[#B91C1C]'
+                                : 'bg-amber-500 text-slate-950'
                             }`}
                           >
-                            {idx === 0 ? 'Bestseller' : 'Popular'}
+                            {tag}
                           </span>
                         )}
                         <span
@@ -1863,18 +2113,26 @@ export default function CustomerPanel({
                         {item.name}
                       </h3>
                       <div className="mt-0.5 flex items-center gap-1 text-[10px] text-amber-500 font-bold">
-                        ★ 4.8 <span className="text-slate-400 font-normal">• Tap for details</span>
+                        ★ 4.8 <span className="text-slate-400 font-normal">• {t.tapDetails}</span>
                       </div>
                     </div>
 
                     <div className="mt-2.5 flex items-center justify-between">
-                      <span className="text-sm font-black text-slate-900 dark:text-white">
-                        {hotel.currency}
-                        {item.price}
-                      </span>
+                      <div className="flex items-baseline gap-1">
+                        <span className="text-sm font-black text-slate-900 dark:text-white">
+                          {hotel.currency}
+                          {item.price}
+                        </span>
+                        {item.originalPrice && Number(item.originalPrice) > Number(item.price) && (
+                          <span className="text-[10px] text-slate-400 line-through">
+                            {hotel.currency}
+                            {item.originalPrice}
+                          </span>
+                        )}
+                      </div>
 
                       {!item.available ? (
-                        <span className="text-[10px] font-bold text-slate-400">Sold out</span>
+                        <span className="text-[10px] font-bold text-slate-400">{t.soldOut}</span>
                       ) : qty === 0 ? (
                         <button
                           onClick={() => updateQty(item.id, 1)}
@@ -2236,14 +2494,14 @@ export default function CustomerPanel({
             className="flex w-full items-center justify-between rounded-2xl bg-[#141414] px-4 py-3 text-white shadow-xl border border-white/10"
           >
             <div className="text-left">
-              <p className="text-[11px] text-slate-300">{cartCount} item(s) added</p>
+              <p className="text-[11px] text-slate-300">{cartCount} {t.added}</p>
               <p className="text-sm font-extrabold">
                 {hotel.currency}
                 {grandTotal}
               </p>
             </div>
             <span className="rounded-full bg-orange-500 px-4 py-1.5 text-xs font-extrabold text-white">
-              View Cart →
+              {t.viewCart} →
             </span>
           </button>
         </div>
@@ -2262,11 +2520,11 @@ export default function CustomerPanel({
           </svg>
 
           {[
-            { id: 'home', label: 'Home', icon: Home },
-            { id: 'menu', label: 'Menu', icon: LayoutGrid },
-            { id: 'orders', label: 'Orders', icon: ClipboardList, center: true },
-            { id: 'staff', label: 'Staff', icon: Bell },
-            { id: 'feedback', label: 'Review', icon: Star }
+            { id: 'home', label: t.home, icon: Home },
+            { id: 'menu', label: t.menu, icon: LayoutGrid },
+            { id: 'orders', label: t.orders, icon: ClipboardList, center: true },
+            { id: 'staff', label: t.staff, icon: Bell },
+            { id: 'feedback', label: t.review, icon: Star }
           ].map((nav) => {
             const Icon = nav.icon;
             const active = activeTab === nav.id;
@@ -2330,8 +2588,12 @@ export default function CustomerPanel({
               </button>
             </div>
 
-            <div className="mt-3 flex h-40 items-center justify-center rounded-2xl bg-gradient-to-br from-orange-100 to-amber-50 text-7xl dark:from-orange-500/20 dark:to-amber-500/10">
-              {DISH_EMOJI[selectedDish.categoryId] || '🍽️'}
+            <div className="mt-3 flex h-44 items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-br from-orange-100 to-amber-50 text-7xl dark:from-orange-500/20 dark:to-amber-500/10">
+              {selectedDish.image ? (
+                <img src={selectedDish.image} alt={selectedDish.name} className="h-full w-full object-cover" />
+              ) : (
+                DISH_EMOJI[selectedDish.categoryId] || '🍽️'
+              )}
             </div>
 
             <h3 className="mt-4 text-lg font-extrabold text-slate-900 dark:text-white">{selectedDish.name}</h3>
@@ -2737,6 +2999,62 @@ export default function CustomerPanel({
           </div>
         </div>
       )}
+
+      {/* Startup Offer Popup (Configured by Admin in Settings -> Website Startup Offer Popup) */}
+      {hotel.promoPopup?.enabled &&
+        !promoDismissed &&
+        (hotel.promoPopup?.image || hotel.promoPopup?.title) && (
+          <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs">
+            <div className="relative w-full max-w-sm overflow-hidden rounded-3xl border border-white/15 bg-white shadow-2xl dark:bg-[#17171D]">
+              <button
+                type="button"
+                onClick={() => setPromoDismissed(true)}
+                className="absolute right-3 top-3 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80"
+                title="Close Offer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+
+              {hotel.promoPopup.image && (
+                <div className="max-h-64 w-full overflow-hidden bg-orange-50 dark:bg-black/40">
+                  <img
+                    src={hotel.promoPopup.image}
+                    alt={hotel.promoPopup.title || 'Special Offer'}
+                    className="h-full w-full object-cover"
+                  />
+                </div>
+              )}
+
+              <div className="p-5 text-center">
+                {hotel.promoPopup.title && (
+                  <h3 className="text-lg font-black text-slate-900 dark:text-white">
+                    {hotel.promoPopup.title}
+                  </h3>
+                )}
+                {hotel.promoPopup.subtitle && (
+                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                    {hotel.promoPopup.subtitle}
+                  </p>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPromoDismissed(true);
+                    if (hotel.promoPopup?.dishId) {
+                      updateQty(hotel.promoPopup.dishId, 1);
+                      setCartOpen(true);
+                    } else {
+                      setActiveTab('menu');
+                    }
+                  }}
+                  className="mt-4 flex w-full items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-orange-500 to-red-600 py-3 text-xs font-extrabold text-white shadow-lg hover:brightness-105 active:scale-95 transition"
+                >
+                  {hotel.promoPopup.ctaText || t.grabOffer} →
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
     </div>
   );
 }

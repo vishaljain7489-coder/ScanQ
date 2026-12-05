@@ -23,10 +23,14 @@ import {
   Unlock,
   MapPin,
   Sun,
-  Moon
+  Moon,
+  ImagePlus,
+  Flame,
+  Sparkles
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { speakHindiAlert, attachAudioUnlock, unlockAudioExplicit, useTheme } from '../hooks/useScanQ';
+import { compressImageFile } from '../utils/imageUpload';
 import PinLock from './PinLock';
 import GeoFenceMapModal from './GeoFenceMapModal';
 
@@ -102,9 +106,21 @@ export default function AdminPanel({
     categoryId: 'cat-roti',
     name: '',
     price: '',
+    originalPrice: '',
     veg: true,
-    description: ''
+    description: '',
+    image: '',
+    highlight: ''
   });
+  const [newDeal, setNewDeal] = useState({
+    title: '',
+    subtitle: '',
+    badge: 'HOT DEAL',
+    image: '',
+    dishId: '',
+    dealPrice: ''
+  });
+  const [promoMsg, setPromoMsg] = useState('');
 
   const lastHandledEventRef = React.useRef(null);
 
@@ -444,7 +460,7 @@ export default function AdminPanel({
     e.preventDefault();
     if (!newItem.name.trim() || !newItem.price) return;
     await addMenuItem(newItem);
-    setNewItem({ ...newItem, name: '', price: '', description: '' });
+    setNewItem({ ...newItem, name: '', price: '', originalPrice: '', description: '', image: '', highlight: '' });
   };
 
   const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3001';
@@ -1814,6 +1830,235 @@ export default function AdminPanel({
                 )}
               </form>
 
+              {/* Startup Offer Popup & Trending Hot Deals Manager */}
+              <div className="mt-5 border-t border-slate-200 pt-4 space-y-4 dark:border-white/10">
+                <div>
+                  <h3 className="flex items-center gap-1.5 text-sm font-extrabold text-slate-900 dark:text-white">
+                    <Sparkles className="h-4 w-4 text-orange-500" /> Website Startup Offer Popup
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Customer jaise hi QR menu kholega, aapki upload ki hui Offer Image popup mein dikhegi.
+                  </p>
+                  <div className="mt-2.5 space-y-2 rounded-2xl border border-slate-200 bg-slate-50 p-3 dark:border-white/10 dark:bg-[#121217]">
+                    <label className="flex items-center justify-between text-xs font-bold text-slate-800 dark:text-slate-200">
+                      <span>Enable Offer Popup on Open</span>
+                      <input
+                        type="checkbox"
+                        checked={Boolean((hotelForm || hotel).promoPopup?.enabled)}
+                        onChange={(e) =>
+                          setHotelForm({
+                            ...(hotelForm || hotel),
+                            promoPopup: { ...((hotelForm || hotel).promoPopup || {}), enabled: e.target.checked }
+                          })
+                        }
+                      />
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Offer Title (e.g. Flat 20% OFF Today!)"
+                      value={(hotelForm || hotel).promoPopup?.title || ''}
+                      onChange={(e) =>
+                        setHotelForm({
+                          ...(hotelForm || hotel),
+                          promoPopup: { ...((hotelForm || hotel).promoPopup || {}), title: e.target.value }
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-white/15 dark:bg-[#17171D] dark:text-white"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Offer Subtitle (e.g. Order Combo & get free drink)"
+                      value={(hotelForm || hotel).promoPopup?.subtitle || ''}
+                      onChange={(e) =>
+                        setHotelForm({
+                          ...(hotelForm || hotel),
+                          promoPopup: { ...((hotelForm || hotel).promoPopup || {}), subtitle: e.target.value }
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-white/15 dark:bg-[#17171D] dark:text-white"
+                    />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-black dark:bg-orange-500">
+                        <ImagePlus className="h-3.5 w-3.5" /> Upload Offer Image
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={async (e) => {
+                            const f = e.target.files?.[0];
+                            if (!f) return;
+                            try {
+                              const dataUrl = await compressImageFile(f, 760, 0.78);
+                              setHotelForm({
+                                ...(hotelForm || hotel),
+                                promoPopup: { ...((hotelForm || hotel).promoPopup || {}), image: dataUrl }
+                              });
+                            } catch {}
+                          }}
+                        />
+                      </label>
+                      <select
+                        value={(hotelForm || hotel).promoPopup?.dishId || ''}
+                        onChange={(e) =>
+                          setHotelForm({
+                            ...(hotelForm || hotel),
+                            promoPopup: { ...((hotelForm || hotel).promoPopup || {}), dishId: e.target.value }
+                          })
+                        }
+                        className="flex-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] dark:border-white/15 dark:bg-[#17171D] dark:text-white"
+                      >
+                        <option value="">Link Dish (Optional Direct Buy)</option>
+                        {menu.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.name} (₹{m.price})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    {(hotelForm || hotel).promoPopup?.image && (
+                      <div className="relative h-24 overflow-hidden rounded-xl border border-slate-200 dark:border-white/10">
+                        <img
+                          src={(hotelForm || hotel).promoPopup.image}
+                          alt="Popup Preview"
+                          className="h-full w-full object-cover"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setHotelForm({
+                              ...(hotelForm || hotel),
+                              promoPopup: { ...((hotelForm || hotel).promoPopup || {}), image: '' }
+                            })
+                          }
+                          className="absolute right-1.5 top-1.5 rounded-full bg-black/70 px-2 py-0.5 text-[10px] font-bold text-white"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const p = (hotelForm || hotel).promoPopup || {};
+                        await updateHotel({ promoPopup: p });
+                        setPromoMsg('✅ Startup Offer Popup Saved!');
+                        setTimeout(() => setPromoMsg(''), 3000);
+                      }}
+                      className="w-full rounded-full bg-emerald-600 py-2 text-xs font-extrabold text-white hover:bg-emerald-500"
+                    >
+                      Save Offer Popup
+                    </button>
+                  </div>
+                </div>
+
+                {/* Trending & Hot Deals */}
+                <div>
+                  <h3 className="flex items-center gap-1.5 text-sm font-extrabold text-slate-900 dark:text-white">
+                    <Flame className="h-4 w-4 text-orange-500" /> Trending &amp; Hot Deals (Direct Purchase)
+                  </h3>
+                  <div className="mt-2 space-y-2 rounded-2xl border border-slate-200 bg-slate-50 p-3 dark:border-white/10 dark:bg-[#121217]">
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        placeholder="Deal Title (e.g. Paneer Combo)"
+                        value={newDeal.title}
+                        onChange={(e) => setNewDeal({ ...newDeal, title: e.target.value })}
+                        className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-white/15 dark:bg-[#17171D] dark:text-white"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Badge (HOT DEAL / 30% OFF)"
+                        value={newDeal.badge}
+                        onChange={(e) => setNewDeal({ ...newDeal, badge: e.target.value })}
+                        className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-white/15 dark:bg-[#17171D] dark:text-white"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <select
+                        value={newDeal.dishId}
+                        onChange={(e) => setNewDeal({ ...newDeal, dishId: e.target.value })}
+                        className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-white/15 dark:bg-[#17171D] dark:text-white"
+                      >
+                        <option value="">Select Dish for Direct Buy</option>
+                        {menu.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.name} (₹{m.price})
+                          </option>
+                        ))}
+                      </select>
+                      <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-dashed border-orange-400 bg-orange-50 px-2.5 py-1.5 text-[11px] font-bold text-orange-700 dark:bg-orange-500/15 dark:text-orange-300">
+                        <ImagePlus className="h-3.5 w-3.5" /> {newDeal.image ? 'Image Ready ✅' : 'Upload Deal Photo'}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={async (e) => {
+                            const f = e.target.files?.[0];
+                            if (!f) return;
+                            try {
+                              const dataUrl = await compressImageFile(f, 640, 0.78);
+                              setNewDeal((d) => ({ ...d, image: dataUrl }));
+                            } catch {}
+                          }}
+                        />
+                      </label>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (!newDeal.title.trim()) return;
+                        const existing = Array.isArray((hotelForm || hotel).hotDeals)
+                          ? (hotelForm || hotel).hotDeals
+                          : [];
+                        const nextDeals = [
+                          ...existing,
+                          { ...newDeal, id: `deal-${Date.now()}`, active: true }
+                        ];
+                        await updateHotel({ hotDeals: nextDeals });
+                        setHotelForm({ ...(hotelForm || hotel), hotDeals: nextDeals });
+                        setNewDeal({ title: '', subtitle: '', badge: 'HOT DEAL', image: '', dishId: '', dealPrice: '' });
+                        setPromoMsg('🔥 Hot Deal Added!');
+                        setTimeout(() => setPromoMsg(''), 3000);
+                      }}
+                      className="w-full rounded-full bg-orange-500 py-2 text-xs font-extrabold text-white hover:bg-orange-600"
+                    >
+                      + Add Trending / Hot Deal
+                    </button>
+
+                    {((hotelForm || hotel).hotDeals || []).length > 0 && (
+                      <div className="space-y-1.5 pt-2">
+                        {((hotelForm || hotel).hotDeals || []).map((d) => (
+                          <div
+                            key={d.id}
+                            className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-white/10 dark:bg-[#17171D]"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              {d.image && <img src={d.image} alt="" className="h-7 w-7 rounded-lg object-cover" />}
+                              <span className="truncate font-bold">{d.title}</span>
+                              <span className="rounded bg-red-100 px-1.5 py-0.5 text-[9px] font-black text-red-700">
+                                {d.badge}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const nextDeals = ((hotelForm || hotel).hotDeals || []).filter((x) => x.id !== d.id);
+                                await updateHotel({ hotDeals: nextDeals });
+                                setHotelForm({ ...(hotelForm || hotel), hotDeals: nextDeals });
+                              }}
+                              className="text-red-500 hover:text-red-700"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {promoMsg && <p className="text-[11px] font-bold text-emerald-600">{promoMsg}</p>}
+                  </div>
+                </div>
+              </div>
+
               <h3 className="mt-5 border-t border-slate-100 pt-4 text-sm font-extrabold text-slate-900 dark:border-white/10 dark:text-white">
                 Add Menu Product
               </h3>
@@ -1836,13 +2081,65 @@ export default function AdminPanel({
                   onChange={(e) => setNewItem({ ...newItem, name: e.target.value })}
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-white/15 dark:bg-[#101014] dark:text-white"
                 />
-                <input
-                  type="number"
-                  placeholder="Price (₹)"
-                  value={newItem.price}
-                  onChange={(e) => setNewItem({ ...newItem, price: e.target.value })}
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-white/15 dark:bg-[#101014] dark:text-white"
-                />
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="number"
+                    placeholder="Price (₹)"
+                    value={newItem.price}
+                    onChange={(e) => setNewItem({ ...newItem, price: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-white/15 dark:bg-[#101014] dark:text-white"
+                  />
+                  <input
+                    type="number"
+                    placeholder="MRP / Cut Price (opt)"
+                    value={newItem.originalPrice}
+                    onChange={(e) => setNewItem({ ...newItem, originalPrice: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-white/15 dark:bg-[#101014] dark:text-white"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <select
+                    value={newItem.highlight}
+                    onChange={(e) => setNewItem({ ...newItem, highlight: e.target.value })}
+                    className="rounded-xl border border-slate-200 px-2.5 py-2 text-xs dark:border-white/15 dark:bg-[#101014] dark:text-white"
+                  >
+                    <option value="">No Highlight Tag</option>
+                    <option value="trending">🔥 Trending</option>
+                    <option value="hot_deal">⚡ Hot Deal</option>
+                    <option value="bestseller">⭐ Bestseller</option>
+                    <option value="chef_special">👨‍🍳 Chef Special</option>
+                  </select>
+                  <label className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 px-2.5 py-2 text-xs font-bold dark:border-white/15 dark:bg-[#101014] dark:text-white">
+                    <input
+                      type="checkbox"
+                      checked={newItem.veg}
+                      onChange={(e) => setNewItem({ ...newItem, veg: e.target.checked })}
+                    />
+                    Pure Veg
+                  </label>
+                </div>
+                <div className="flex items-center gap-2">
+                  <label className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-dashed border-orange-400 bg-orange-50 px-3 py-2 text-xs font-bold text-orange-700 dark:bg-orange-500/15 dark:text-orange-300">
+                    <ImagePlus className="h-4 w-4" />
+                    {newItem.image ? 'Photo Selected ✅' : 'Upload Product Image'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const f = e.target.files?.[0];
+                        if (!f) return;
+                        try {
+                          const dataUrl = await compressImageFile(f, 560, 0.78);
+                          setNewItem((it) => ({ ...it, image: dataUrl }));
+                        } catch {}
+                      }}
+                    />
+                  </label>
+                  {newItem.image && (
+                    <img src={newItem.image} alt="" className="h-9 w-9 rounded-xl object-cover border border-slate-200" />
+                  )}
+                </div>
                 <button
                   type="submit"
                   className="flex w-full items-center justify-center gap-1 rounded-full bg-orange-500 py-2.5 text-xs font-extrabold text-white"
@@ -1874,18 +2171,58 @@ export default function AdminPanel({
               ) : (
                 <div className="mt-3 divide-y divide-slate-100 dark:divide-white/10">
                   {menu.map((item) => (
-                  <div key={item.id} className="flex items-center justify-between gap-2 py-2.5">
-                    <div>
-                      <p className="text-xs font-extrabold text-slate-900 dark:text-white">
-                        {item.name}{' '}
-                        <span className="ml-1 text-emerald-700 dark:text-emerald-400">
-                          {hotel.currency}
-                          {item.price}
-                        </span>
-                      </p>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400">{item.description}</p>
+                  <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {item.image ? (
+                        <img
+                          src={item.image}
+                          alt={item.name}
+                          className="h-10 w-10 shrink-0 rounded-xl object-cover border border-slate-200 dark:border-white/10"
+                        />
+                      ) : (
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-orange-50 text-lg dark:bg-orange-500/15">
+                          🍽️
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-extrabold text-slate-900 dark:text-white">
+                          {item.name}{' '}
+                          <span className="ml-1 text-emerald-700 dark:text-emerald-400">
+                            {hotel.currency}
+                            {item.price}
+                          </span>
+                        </p>
+                        <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">{item.description}</p>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <label className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-1 text-[10px] font-bold text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:bg-white/5 dark:text-slate-200">
+                        <ImagePlus className="h-3 w-3 text-orange-500" /> Photo
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={async (e) => {
+                            const f = e.target.files?.[0];
+                            if (!f) return;
+                            try {
+                              const dataUrl = await compressImageFile(f, 560, 0.78);
+                              await updateMenuItem(item.id, { image: dataUrl });
+                            } catch {}
+                          }}
+                        />
+                      </label>
+                      <select
+                        value={item.highlight || ''}
+                        onChange={(e) => updateMenuItem(item.id, { highlight: e.target.value })}
+                        className="rounded-full border border-slate-200 bg-white px-2 py-1 text-[10px] font-bold dark:border-white/15 dark:bg-[#101014] dark:text-white"
+                      >
+                        <option value="">Normal</option>
+                        <option value="trending">🔥 Trending</option>
+                        <option value="hot_deal">⚡ Hot Deal</option>
+                        <option value="bestseller">⭐ Bestseller</option>
+                        <option value="chef_special">👨‍🍳 Special</option>
+                      </select>
                       <button
                         onClick={() => updateMenuItem(item.id, { available: !item.available })}
                         className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${
