@@ -525,7 +525,7 @@ export default function CustomerPanel({
         if (res?.expiresAt) setSessionExpiresAt(res.expiresAt);
         setSessionSettledLocked(false);
         if (res?.familyAutoJoined) {
-          setActiveTab('menu');
+          setActiveTab('home');
           setToast({
             title: 'Table Already Active 👨‍👩‍👧‍👦',
             message: 'Same table session unlocked automatically — start ordering!',
@@ -1418,7 +1418,7 @@ export default function CustomerPanel({
               if (vRes?.expiresAt) setSessionExpiresAt(vRes.expiresAt);
               setSessionSettledLocked(false);
               setCodeVerified(true);
-              setActiveTab('menu');
+              setActiveTab('home');
               playChime('success');
             } catch (err) {
               setCodeError(err.message || 'Wrong code!');
