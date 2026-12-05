@@ -42,6 +42,7 @@ test('Haversine unit tests: 0m, ~85m, ~25km, swapped/invalid coords', () => {
   const polyInside = validateGeoCheck({
     mode: 'polygon',
     polygonPoints: boxPoly,
+    polygonBufferMeters: 15,
     customerLat: 28.6315,
     customerLng: 77.2165,
     accuracy: 10,
@@ -49,10 +50,24 @@ test('Haversine unit tests: 0m, ~85m, ~25km, swapped/invalid coords', () => {
   });
   assert.equal(polyInside.ok, true);
   assert.equal(polyInside.mode, 'polygon');
+  assert.ok(polyInside.allowedRadius > 0, 'allowedRadius should never be 0 in polygon mode');
+
+  // Indoor GPS drift (~8m outside edge, inside 15m buffer) should be allowed
+  const polyBuffer = validateGeoCheck({
+    mode: 'polygon',
+    polygonPoints: boxPoly,
+    polygonBufferMeters: 15,
+    customerLat: 28.63207,
+    customerLng: 77.2165,
+    accuracy: 12,
+    locationTimestamp: Date.now()
+  });
+  assert.equal(polyBuffer.ok, true);
 
   const polyOutside = validateGeoCheck({
     mode: 'polygon',
     polygonPoints: boxPoly,
+    polygonBufferMeters: 15,
     customerLat: 28.6325,
     customerLng: 77.2165,
     accuracy: 10,
@@ -61,6 +76,7 @@ test('Haversine unit tests: 0m, ~85m, ~25km, swapped/invalid coords', () => {
   assert.equal(polyOutside.ok, false);
   assert.equal(polyOutside.code, 'OUTSIDE_GEOFENCE');
   assert.equal(polyOutside.mode, 'polygon');
+  assert.equal(polyOutside.allowedRadius, 15);
 });
 
 test('validateGeoCheck rejects unconfigured, missing, poor-accuracy, stale, and outside coords', () => {

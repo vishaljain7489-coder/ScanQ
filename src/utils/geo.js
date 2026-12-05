@@ -126,6 +126,50 @@ export function haversineMeters(lat1, lon1, lat2, lon2) {
 }
 
 /**
+ * Computes perimeter (m), max span from centroid (m), and approx area (m²) for a polygon.
+ */
+export function getPolygonMetrics(polygonPoints) {
+  const poly = sanitizePolygonPoints(polygonPoints);
+  if (poly.length < 2) return { perimeterMeters: 0, spanMeters: 0, areaSqMeters: 0 };
+  let perimeterMeters = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    if (i < poly.length - 1 || poly.length >= 3) {
+      const d = haversineMeters(a.lat, a.lng, b.lat, b.lng);
+      if (d) perimeterMeters += d;
+    }
+  }
+  const centroid = getPolygonCentroid(poly);
+  let spanMeters = 0;
+  if (centroid) {
+    for (const p of poly) {
+      const d = haversineMeters(centroid.lat, centroid.lng, p.lat, p.lng);
+      if (d && d > spanMeters) spanMeters = d;
+    }
+  }
+  let areaSqMeters = 0;
+  if (poly.length >= 3 && centroid) {
+    const cosLat = Math.cos((centroid.lat * Math.PI) / 180) || 1;
+    const pts = poly.map((p) => ({
+      x: (p.lng - centroid.lng) * cosLat * 111320,
+      y: (p.lat - centroid.lat) * 111320
+    }));
+    let sum = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const j = (i + 1) % pts.length;
+      sum += pts[i].x * pts[j].y - pts[j].x * pts[i].y;
+    }
+    areaSqMeters = Math.round(Math.abs(sum) / 2);
+  }
+  return {
+    perimeterMeters: Math.round(perimeterMeters),
+    spanMeters: Math.round(spanMeters),
+    areaSqMeters
+  };
+}
+
+/**
  * Strict location & geofence validator used identically on client & server.
  * Ignores any client-supplied distance or inside-zone booleans.
  */
@@ -136,6 +180,7 @@ export function validateGeoCheck({
   maxAccuracyMeters = DEFAULT_MAX_ACCURACY_METERS,
   mode = 'circle',
   polygonPoints = [],
+  polygonBufferMeters = 15,
   customerLat,
   customerLng,
   accuracy,
@@ -209,24 +254,23 @@ export function validateGeoCheck({
 
   const allowedRadius = clampRadiusMeters(radiusMeters, DEFAULT_RADIUS_METERS);
   if (isPolygon) {
-    const inside = isPointInPolygon(customerLat, customerLng, cleanPoly);
+    const bufferM = Math.max(5, Math.min(50, Math.round(Number(polygonBufferMeters) || 15)));
+    const insideExact = isPointInPolygon(customerLat, customerLng, cleanPoly);
     const edgeDistRaw = distanceToPolygonMeters(customerLat, customerLng, cleanPoly);
-    const edgeDist = edgeDistRaw !== null ? Math.round(edgeDistRaw) : 0;
-    const centerDistRaw = isValidCoordinatePair(refLat, refLng)
-      ? haversineMeters(refLat, refLng, customerLat, customerLng)
-      : edgeDist;
-    const distanceMeters = Math.round(centerDistRaw ?? edgeDist);
+    const edgeDist = insideExact ? 0 : Math.round(edgeDistRaw ?? 0);
+    const metrics = getPolygonMetrics(cleanPoly);
+    const effectiveAllowed = Math.max(bufferM, metrics.spanMeters + bufferM);
 
-    if (!inside) {
+    if (!insideExact && edgeDist > bufferM) {
       return {
         ok: false,
         code: 'OUTSIDE_GEOFENCE',
         outsideFence: true,
         mode: 'polygon',
         distanceMeters: edgeDist,
-        allowedRadius: 0,
+        allowedRadius: bufferM,
         accuracyMeters: Math.round(acc),
-        error: `You are outside the restaurant boundary (${edgeDist}m outside zone). Ordering is only available inside the restaurant.`
+        error: `You are outside the restaurant boundary (${edgeDist}m outside zone; allowed margin: ${bufferM}m). Ordering is only available inside the restaurant.`
       };
     }
 
@@ -234,10 +278,13 @@ export function validateGeoCheck({
     return {
       ok: true,
       mode: 'polygon',
-      distanceMeters,
-      allowedRadius: 0,
+      insideExact,
+      edgeDist,
+      distanceMeters: edgeDist,
+      allowedRadius: effectiveAllowed,
+      bufferMeters: bufferM,
       accuracyMeters: Math.round(acc),
-      isEdgeSuspicious: false,
+      isEdgeSuspicious: !insideExact && edgeDist > 0,
       isAccuracySuspicious,
       suspicious: isAccuracySuspicious,
       suspiciousReason: isAccuracySuspicious ? `Low GPS accuracy (±${Math.round(acc)}m)` : ''

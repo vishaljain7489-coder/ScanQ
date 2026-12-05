@@ -2385,6 +2385,7 @@ export default function AdminPanel({
         initialRadius={(hotelForm || hotel).geoFence?.radiusMeters || 100}
         initialMode={(hotelForm || hotel).geoFence?.mode || 'circle'}
         initialPolygon={(hotelForm || hotel).geoFence?.polygonPoints || []}
+        initialPolygonBuffer={(hotelForm || hotel).geoFence?.polygonBufferMeters ?? 15}
         initialAddress={{
           area: (hotelForm || hotel).geoFence?.area || '',
           city: (hotelForm || hotel).geoFence?.city || '',
@@ -2398,6 +2399,7 @@ export default function AdminPanel({
             enabled: true,
             mode: geoData.mode === 'polygon' ? 'polygon' : 'circle',
             polygonPoints: Array.isArray(geoData.polygonPoints) ? geoData.polygonPoints : [],
+            polygonBufferMeters: Number(geoData.polygonBufferMeters) || 15,
             lat: Number(geoData.lat),
             lng: Number(geoData.lng),
             radiusMeters: Number(geoData.radiusMeters),

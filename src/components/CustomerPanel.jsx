@@ -276,6 +276,7 @@ export default function CustomerPanel({
   const gfEnabled = state?.hotel?.geoFence?.enabled !== false;
   const gfMode = state?.hotel?.geoFence?.mode || 'circle';
   const gfPolygon = state?.hotel?.geoFence?.polygonPoints || [];
+  const gfPolyBuffer = Number(state?.hotel?.geoFence?.polygonBufferMeters) || 15;
   const gfLat = state?.hotel?.geoFence?.lat ?? null;
   const gfLng = state?.hotel?.geoFence?.lng ?? null;
   const gfRadius = Number(state?.hotel?.geoFence?.radiusMeters) || 100;
@@ -314,6 +315,7 @@ export default function CustomerPanel({
         maxAccuracyMeters: gfMaxAcc,
         mode: gfMode,
         polygonPoints: gfPolygon,
+        polygonBufferMeters: gfPolyBuffer,
         customerLat: coordsRef.current.lat,
         customerLng: coordsRef.current.lng,
         accuracy: coordsRef.current.accuracy,
@@ -370,18 +372,28 @@ export default function CustomerPanel({
 
       outsideLoggedRef.current = false;
       const dist = geoRes.distanceMeters;
-      const zone = dist <= gfRadius * 0.5 ? 'green' : dist <= gfRadius * 0.8 ? 'yellow' : 'red';
+      const effectiveAllowed = gfMode === 'polygon' ? (geoRes.allowedRadius || gfPolyBuffer) : gfRadius;
+      const zone =
+        gfMode === 'polygon'
+          ? geoRes.insideExact
+            ? 'green'
+            : 'yellow'
+          : dist <= gfRadius * 0.5
+            ? 'green'
+            : dist <= gfRadius * 0.8
+              ? 'yellow'
+              : 'red';
       setGeoCheck((prev) => {
         if (
           prev.status === 'ok' &&
           prev.zone === zone &&
-          prev.allowed === gfRadius &&
+          prev.allowed === effectiveAllowed &&
           prev.distance !== null &&
           Math.abs(prev.distance - dist) < 3
         ) {
           return prev;
         }
-        return { status: 'ok', message: '', subMessage: '', distance: dist, allowed: gfRadius, zone };
+        return { status: 'ok', message: '', subMessage: '', distance: dist, allowed: effectiveAllowed, zone };
       });
     },
     [state?.hotel, tableNumber, gfEnabled, gfLat, gfLng, gfRadius, gfMaxAcc, logOutsideAttempt]
@@ -951,6 +963,7 @@ export default function CustomerPanel({
           maxAccuracyMeters: gfMaxAcc,
           mode: gfMode,
           polygonPoints: gfPolygon,
+          polygonBufferMeters: gfPolyBuffer,
           customerLat,
           customerLng,
           accuracy: customerAccuracy,
@@ -1551,12 +1564,23 @@ export default function CustomerPanel({
               : 'animate-pulse bg-red-600 text-white'
           }`}
         >
-          📍 Distance: {geoCheck.distance}m / {geoCheck.allowed}m •{' '}
-          {geoCheck.zone === 'green'
-            ? '🟢 Inside Hotel (Safe)'
-            : geoCheck.zone === 'yellow'
-            ? '🟡 Moving Away (Caution)'
-            : '🔴 Boundary Edge — Panel will turn OFF if > ' + geoCheck.allowed + 'm!'}
+          {gfMode === 'polygon' ? (
+            <>
+              📐 Pin Area Active •{' '}
+              {geoCheck.distance === 0
+                ? '🟢 Inside Restaurant Zone'
+                : `🟡 ${geoCheck.distance}m from edge (Indoor Margin: ${gfPolyBuffer}m)`}
+            </>
+          ) : (
+            <>
+              📍 Distance: {geoCheck.distance}m / {geoCheck.allowed}m •{' '}
+              {geoCheck.zone === 'green'
+                ? '🟢 Inside Hotel (Safe)'
+                : geoCheck.zone === 'yellow'
+                ? '🟡 Moving Away (Caution)'
+                : '🔴 Boundary Edge — Panel will turn OFF if > ' + geoCheck.allowed + 'm!'}
+            </>
+          )}
         </div>
       )}
 

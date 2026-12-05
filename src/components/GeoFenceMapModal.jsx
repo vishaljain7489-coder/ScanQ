@@ -7,7 +7,8 @@ import {
   MIN_RADIUS_METERS,
   MAX_RADIUS_METERS,
   sanitizePolygonPoints,
-  getPolygonCentroid
+  getPolygonCentroid,
+  getPolygonMetrics
 } from '../utils/geo';
 
 const INDIAN_STATES = [
@@ -27,6 +28,7 @@ export default function GeoFenceMapModal({
   initialRadius = 100,
   initialMode = 'circle',
   initialPolygon = [],
+  initialPolygonBuffer = 15,
   initialAddress = null,
   hotelName = 'Hotel',
   onSave
@@ -41,6 +43,7 @@ export default function GeoFenceMapModal({
 
   const [mode, setMode] = useState(() => (initialMode === 'polygon' ? 'polygon' : 'circle'));
   const [polygonPoints, setPolygonPoints] = useState(() => sanitizePolygonPoints(initialPolygon));
+  const [polygonBuffer, setPolygonBuffer] = useState(() => Math.max(5, Math.min(50, Number(initialPolygonBuffer) || 15)));
   const [lat, setLat] = useState(() => (initialLat != null ? Number(initialLat) : 26.9124));
   const [lng, setLng] = useState(() => (initialLng != null ? Number(initialLng) : 75.7873));
   const [radius, setRadius] = useState(() => clampRadiusMeters(initialRadius, 100));
@@ -174,6 +177,7 @@ export default function GeoFenceMapModal({
     modeRef.current = nextMode;
     setMode(nextMode);
     setPolygonPoints(nextPoly);
+    setPolygonBuffer(Math.max(5, Math.min(50, Number(initialPolygonBuffer) || 15)));
 
     const nextLat = initialLat != null ? Number(initialLat) : lat;
     const nextLng = initialLng != null ? Number(initialLng) : lng;
@@ -494,6 +498,7 @@ export default function GeoFenceMapModal({
     onSave({
       mode: mode === 'polygon' ? 'polygon' : 'circle',
       polygonPoints: cleanPoly,
+      polygonBufferMeters: polygonBuffer,
       lat: centroid ? centroid.lat : Number(lat),
       lng: centroid ? centroid.lng : Number(lng),
       radiusMeters: cleanRadius,
@@ -754,15 +759,46 @@ export default function GeoFenceMapModal({
             </div>
           )}
 
-          {/* Slider and Presets (Circle Mode) OR Pin-to-Pin Summary (Polygon Mode) */}
-          {mode === 'polygon' ? (
-            <div className="rounded-xl border border-orange-200 bg-orange-50/70 p-2.5 text-[11px] font-bold text-orange-950 dark:border-orange-500/30 dark:bg-orange-500/10 dark:text-orange-200">
-              📐 Custom Pin-to-Pin Boundary: <strong>{polygonPoints.length}</strong> corner pins placed.
-              {polygonPoints.length < 3
-                ? ' Map par kam se kam 3 points click karke apna exact area select karein.'
-                : ' Ab sirf is drawn boundary ke andar baithe customers hi order kar payenge!'}
+          {/* Slider and Presets (Circle Mode) OR Pin-to-Pin Metrics & Buffer (Polygon Mode) */}
+          {mode === 'polygon' ? (() => {
+            const polyMetrics = getPolygonMetrics(polygonPoints);
+            return (
+            <div className="rounded-xl border border-orange-200 bg-orange-50/70 p-2.5 space-y-2 text-[11px] text-orange-950 dark:border-orange-500/30 dark:bg-orange-500/10 dark:text-orange-200">
+              <div className="flex flex-wrap items-center justify-between gap-2 font-bold">
+                <span>
+                  📐 Custom Pin Area: <strong>{polygonPoints.length}</strong> pins
+                  {polygonPoints.length >= 2 && (
+                    <span className="ml-1.5 text-orange-700 dark:text-orange-300">
+                      • Perimeter: <strong>{polyMetrics.perimeterMeters}m</strong>
+                      {polygonPoints.length >= 3 && ` • Area: ~${polyMetrics.areaSqMeters} m²`}
+                    </span>
+                  )}
+                </span>
+              </div>
+              {polygonPoints.length < 3 ? (
+                <p className="font-semibold">
+                  Map par kam se kam 3 points click karke apna exact area select karein.
+                </p>
+              ) : (
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[11px] font-bold">
+                    <span>Indoor GPS Buffer (Building ke andar GPS drift margin):</span>
+                    <span className="text-orange-600 dark:text-orange-400">+{polygonBuffer}m</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={5}
+                    max={50}
+                    step={5}
+                    value={polygonBuffer}
+                    onChange={(e) => setPolygonBuffer(Number(e.target.value))}
+                    className="w-full accent-orange-500 h-2 bg-white/80 rounded-lg cursor-pointer dark:bg-white/15"
+                  />
+                </div>
+              )}
             </div>
-          ) : (
+            );
+          })() : (
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-300">
                 <span>Adjust Radius (दायरा बढ़ाएं / घटाएं):</span>
