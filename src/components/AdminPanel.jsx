@@ -26,7 +26,9 @@ import {
   Moon,
   ImagePlus,
   Flame,
-  Sparkles
+  Sparkles,
+  LogOut,
+  Wallet
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { speakHindiAlert, attachAudioUnlock, unlockAudioExplicit, useTheme } from '../hooks/useScanQ';
@@ -495,78 +497,167 @@ export default function AdminPanel({
   }
 
   return (
-    <div className="min-h-screen bg-[#FFFBF7] pb-24 text-slate-900 dark:bg-[#0D0D11] dark:text-slate-100 transition-colors">
-      {/* Dark Charcoal Header (Matches ScanQ Theme) */}
-      <header className="no-print sticky top-0 z-30 bg-[#141414] px-4 py-3 text-white shadow-md dark:border-b dark:border-white/10">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
+    <div className="min-h-screen bg-[#F6F5F9] pb-24 lg:pb-10 text-slate-900 dark:bg-[#0D0D11] dark:text-slate-100 transition-colors">
+      <div className="mx-auto flex max-w-[1400px] gap-5 px-3 pt-3 sm:px-5 lg:pt-5">
+        {/* Left Floating Dark Pill Navigation Rail (Desktop / Tablet, Matches Reference) */}
+        <aside className="no-print hidden lg:flex flex-col items-center justify-between sticky top-5 h-[calc(100vh-2.5rem)] w-[72px] shrink-0 rounded-[32px] bg-[#191724] py-4 text-white shadow-2xl border border-white/10">
+          <div className="flex flex-col items-center gap-4 w-full">
             <button
               onClick={() => navigate('/')}
-              className="rounded-lg bg-white/10 p-1.5 text-slate-200 hover:bg-white/20"
-              title="Back to Hub"
+              title="ScanQ Home"
+              className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-orange-500 to-rose-500 text-white shadow-md hover:brightness-110 transition"
             >
-              <ArrowLeft className="h-4 w-4" />
-            </button>
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-orange-500 text-white">
               <ChefHat className="h-5 w-5" />
+            </button>
+
+            <div className="mt-2 flex flex-col items-center gap-2.5 w-full px-2">
+              {[
+                { id: 'tables', label: 'Live Tables', icon: LayoutGrid, badge: pendingApprovals.length },
+                { id: 'orders', label: 'Orders & Billing', icon: ClipboardList, badge: pendingIncomingOrders.length },
+                { id: 'alerts', label: 'Staff Alerts', icon: BellRing, badge: stats.pendingAlerts + outsideAttempts.length },
+                { id: 'menu', label: 'Menu, Offers & Settings', icon: Settings },
+                { id: 'qrcodes', label: 'Table QR Codes', icon: QrCode }
+              ].map((nav) => {
+                const Icon = nav.icon;
+                const active = tab === nav.id;
+                return (
+                  <button
+                    key={nav.id}
+                    onClick={() => setTab(nav.id)}
+                    title={nav.label}
+                    className={`relative flex h-11 w-11 items-center justify-center rounded-full transition-all ${
+                      active
+                        ? 'translate-x-3 bg-[#FFE8DF] text-orange-600 shadow-lg ring-4 ring-[#F6F5F9] dark:ring-[#0D0D11]'
+                        : 'text-slate-400 hover:bg-white/10 hover:text-white'
+                    }`}
+                  >
+                    <Icon className="h-5 w-5" />
+                    {nav.badge > 0 && (
+                      <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-600 px-1 text-[9px] font-black text-white">
+                        {nav.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+
+              <div className="my-1 h-px w-8 bg-white/10" />
+
+              <button
+                type="button"
+                onClick={() => setShowMapModal(true)}
+                title="Open Live Geo-Fence Map"
+                className="flex h-11 w-11 items-center justify-center rounded-full text-slate-400 hover:bg-white/10 hover:text-orange-400 transition"
+              >
+                <Map className="h-5 w-5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowHisabDetails((v) => !v)}
+                title="Today's Hisab & Galla"
+                className={`flex h-11 w-11 items-center justify-center rounded-full transition ${
+                  showHisabDetails ? 'bg-emerald-500/20 text-emerald-400' : 'text-slate-400 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                <Wallet className="h-5 w-5" />
+              </button>
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-base font-extrabold tracking-tight">
-                  Scan<span className="text-orange-400">Q</span>
-                </span>
-                <span className="rounded-full bg-orange-500/20 px-2 py-0.5 text-[10px] font-bold text-orange-300 border border-orange-500/40">
-                  Admin
-                </span>
+          </div>
+
+          <div className="flex flex-col items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => navigate(`/r/${slug}/kitchen`)}
+              title="Open Kitchen KDS"
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-xs font-black text-orange-300 hover:bg-white/20"
+            >
+              KDS
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                sessionStorage.removeItem(`scanq_admin_${slug}`);
+                sessionStorage.removeItem(`scanq_auth_admin_${slug}`);
+                setUnlocked(false);
+              }}
+              title="Lock Admin Panel"
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-red-500/15 text-red-300 hover:bg-red-500/30 transition"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
+          </div>
+        </aside>
+
+        {/* Right Main Bento Workspace */}
+        <div className="min-w-0 flex-1">
+          {/* Clean Top Studio Header */}
+          <header className="no-print sticky top-3 z-30 mb-4 rounded-2xl border border-slate-200/80 bg-white/90 px-4 py-2.5 shadow-xs backdrop-blur-md dark:border-white/10 dark:bg-[#17171D]/90">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <button
+                  onClick={() => navigate('/')}
+                  className="lg:hidden rounded-xl bg-slate-100 p-2 text-slate-700 hover:bg-slate-200 dark:bg-white/10 dark:text-slate-200"
+                  title="Back to Hub"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                </button>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h1 className="truncate text-sm sm:text-base font-extrabold tracking-tight text-slate-900 dark:text-white">
+                      {hotel.name}
+                    </h1>
+                    <span className="rounded-full bg-[#FFE8DF] px-2.5 py-0.5 text-[10px] font-extrabold text-orange-700 dark:bg-orange-500/20 dark:text-orange-300">
+                      Admin Studio
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    <span className={connected ? 'text-emerald-600 font-bold dark:text-emerald-400' : 'text-red-500 font-bold'}>
+                      {connected ? '● Live Sync' : '○ Offline'}
+                    </span>{' '}
+                    • Manage tables, orders, menu &amp; offers
+                  </p>
+                </div>
               </div>
-              <p className="text-[10px] text-slate-400">
-                {hotel.name} •{' '}
-                <span className={connected ? 'text-emerald-400' : 'text-red-400'}>
-                  {connected ? '● Live' : '○ Offline'}
-                </span>
-              </p>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  onClick={toggleTheme}
+                  className="flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-extrabold text-slate-700 hover:bg-slate-100 transition active:scale-95 dark:border-white/15 dark:bg-white/10 dark:text-amber-300"
+                  title={dark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+                >
+                  {dark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+                  <span className="hidden sm:inline">{dark ? 'Light' : 'Dark'}</span>
+                </button>
+                <button
+                  onClick={toggleSound}
+                  className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-black transition-all shadow-2xs active:scale-95 ${
+                    soundOn
+                      ? 'bg-emerald-500 text-slate-950 ring-2 ring-emerald-400/40 hover:bg-emerald-400'
+                      : 'bg-red-100 text-red-700 border border-red-200 hover:bg-red-200 dark:bg-red-500/20 dark:text-red-300 dark:border-red-500/40'
+                  }`}
+                  title={soundOn ? 'Click to Mute' : 'Click to Turn On Sound'}
+                >
+                  {soundOn ? (
+                    <>
+                      <span className="relative flex h-2 w-2">
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-slate-950 opacity-75"></span>
+                        <span className="relative inline-flex rounded-full h-2 w-2 bg-slate-950"></span>
+                      </span>
+                      <Volume2 className="h-3.5 w-3.5" />
+                      <span className="hidden sm:inline">Sound: ON</span>
+                    </>
+                  ) : (
+                    <>
+                      <VolumeX className="h-3.5 w-3.5" />
+                      <span className="hidden sm:inline">Sound: OFF</span>
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
-          </div>
+          </header>
 
-          <div className="flex items-center gap-2">
-            <button
-              onClick={toggleTheme}
-              className="flex items-center gap-1 rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-extrabold text-amber-300 hover:bg-white/20 transition active:scale-95"
-              title={dark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-            >
-              {dark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-              <span className="hidden sm:inline">{dark ? 'Light' : 'Dark'}</span>
-            </button>
-            <button
-              onClick={toggleSound}
-              className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-black transition-all shadow-sm active:scale-95 ${
-                soundOn
-                  ? 'bg-emerald-500 text-slate-950 ring-2 ring-emerald-400/50 hover:bg-emerald-400'
-                  : 'bg-red-500/20 text-red-300 border border-red-500/40 hover:bg-red-500/30'
-              }`}
-              title={soundOn ? 'Click to Mute' : 'Click to Turn On Sound'}
-            >
-              {soundOn ? (
-                <>
-                  <span className="relative flex h-2 w-2">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-slate-950 opacity-75"></span>
-                    <span className="relative inline-flex rounded-full h-2 w-2 bg-slate-950"></span>
-                  </span>
-                  <Volume2 className="h-3.5 w-3.5" />
-                  <span>Sound: ON</span>
-                </>
-              ) : (
-                <>
-                  <VolumeX className="h-3.5 w-3.5 text-red-400" />
-                  <span>Sound: OFF</span>
-                </>
-              )}
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-5xl px-4 pt-4">
+          <main className="mx-auto max-w-6xl">
         {/* Instant Confirmation Toast */}
         {adminToast && (
           <div className="no-print mb-3 flex items-center justify-between gap-2 rounded-2xl border border-emerald-400/50 bg-emerald-600 px-4 py-2.5 text-white shadow-lg">
@@ -794,45 +885,83 @@ export default function AdminPanel({
           </div>
         )}
 
-        {/* Compact Mobile-First KPI Strip */}
-        <div className="no-print grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-          <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3 dark:border-emerald-500/30 dark:bg-emerald-500/10">
-            <p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">🟢 Paid Revenue (Cleared)</p>
-            <p className="mt-0.5 text-lg font-extrabold text-emerald-700 dark:text-emerald-400">
+        {/* Pastel Bento KPI Strip (Matches Reference Soft Cards) */}
+        <div className="no-print grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="rounded-[22px] border border-emerald-200/80 bg-[#E7F8EE] p-4 shadow-2xs dark:border-emerald-500/30 dark:bg-emerald-500/15">
+            <p className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300">🟢 Paid Revenue</p>
+            <p className="mt-1 text-xl font-black text-emerald-800 dark:text-emerald-300">
               {hotel.currency}
               {stats.paidAmount}
             </p>
-            <p className="text-[10px] font-semibold text-emerald-600/90 dark:text-emerald-300/80">
+            <p className="text-[10px] font-semibold text-emerald-700/80 dark:text-emerald-300/80">
               {stats.paidOrdersCount} Bill(s) Settled
             </p>
           </div>
-          <div className="rounded-2xl border border-red-200 bg-red-50 p-3 dark:border-red-500/30 dark:bg-red-500/10">
-            <p className="text-[11px] font-bold text-red-700 dark:text-red-300">🔴 Pending Due</p>
-            <p className="mt-0.5 text-lg font-extrabold text-red-700 dark:text-red-400">
+          <div className="rounded-[22px] border border-rose-200/80 bg-[#FFEAE8] p-4 shadow-2xs dark:border-red-500/30 dark:bg-red-500/15">
+            <p className="text-[11px] font-bold text-rose-800 dark:text-red-300">🔴 Pending Due</p>
+            <p className="mt-1 text-xl font-black text-rose-800 dark:text-red-300">
               {hotel.currency}
               {stats.pendingAmount}
             </p>
-            <p className="text-[10px] font-semibold text-red-600/80 dark:text-red-300/70">
+            <p className="text-[10px] font-semibold text-rose-700/80 dark:text-red-300/70">
               {pendingPaymentAlerts.length} Table(s) Due
             </p>
           </div>
-          <div className="rounded-2xl border border-slate-200 bg-white p-3 dark:border-white/10 dark:bg-[#17171D]">
-            <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400">📦 Total Orders</p>
-            <p className="mt-0.5 text-lg font-extrabold text-slate-900 dark:text-white">{stats.totalOrders}</p>
-            <p className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+          <div className="rounded-[22px] border border-purple-200/80 bg-[#EFEAFF] p-4 shadow-2xs dark:border-purple-500/30 dark:bg-purple-500/15">
+            <p className="text-[11px] font-bold text-purple-900 dark:text-purple-200">📦 Total Orders</p>
+            <p className="mt-1 text-xl font-black text-purple-900 dark:text-purple-200">{stats.totalOrders}</p>
+            <p className="text-[10px] font-semibold text-purple-700/80 dark:text-purple-300/80">
               {stats.todayOrdersCount} Today
             </p>
           </div>
           <div
             onClick={() => setTab('alerts')}
-            className="cursor-pointer rounded-2xl border border-orange-200 bg-orange-50 p-3 dark:border-orange-500/30 dark:bg-orange-500/10"
+            className="cursor-pointer rounded-[22px] border border-amber-200/80 bg-[#FFF3DF] p-4 shadow-2xs transition hover:brightness-98 dark:border-orange-500/30 dark:bg-orange-500/15"
           >
-            <p className="text-[11px] font-bold text-orange-700 dark:text-orange-300">🔔 Staff Alerts</p>
-            <p className="mt-0.5 text-lg font-extrabold text-orange-700 dark:text-orange-400">{stats.pendingAlerts}</p>
-            <p className="text-[10px] font-semibold text-orange-700/80 dark:text-orange-300/70">
+            <p className="text-[11px] font-bold text-amber-900 dark:text-orange-300">🔔 Staff Alerts</p>
+            <p className="mt-1 text-xl font-black text-amber-900 dark:text-orange-300">{stats.pendingAlerts}</p>
+            <p className="text-[10px] font-semibold text-amber-800/80 dark:text-orange-300/70">
               Tap to view requests
             </p>
           </div>
+        </div>
+
+        {/* Quick Restaurant Control Tiles ("What do you need?" Bento Launcher) */}
+        <div className="no-print mt-3 grid grid-cols-4 gap-2 sm:grid-cols-8">
+          {[
+            { id: 'tables', label: 'Tables', icon: LayoutGrid, action: () => setTab('tables') },
+            { id: 'orders', label: 'Orders', icon: ClipboardList, action: () => setTab('orders') },
+            { id: 'alerts', label: 'Alerts', icon: BellRing, action: () => setTab('alerts') },
+            { id: 'menu', label: 'Menu & Photo', icon: Utensils, action: () => setTab('menu') },
+            { id: 'offers', label: 'Hot Deals', icon: Flame, action: () => setTab('menu') },
+            { id: 'qrcodes', label: 'QR Print', icon: QrCode, action: () => setTab('qrcodes') },
+            { id: 'map', label: 'Geo Map', icon: Map, action: () => setShowMapModal(true) },
+            { id: 'kds', label: 'Kitchen', icon: ChefHat, action: () => navigate(`/r/${slug}/kitchen`) }
+          ].map((tile) => {
+            const Icon = tile.icon;
+            const active = tab === tile.id;
+            return (
+              <button
+                key={tile.id}
+                type="button"
+                onClick={tile.action}
+                className={`flex flex-col items-center justify-center gap-1.5 rounded-2xl border p-2.5 text-center transition hover:shadow-sm active:scale-95 ${
+                  active
+                    ? 'border-orange-300 bg-[#FFE8DF] text-orange-800 dark:border-orange-500/40 dark:bg-orange-500/20 dark:text-orange-200'
+                    : 'border-slate-200/80 bg-white text-slate-700 hover:bg-slate-50 dark:border-white/10 dark:bg-[#17171D] dark:text-slate-200'
+                }`}
+              >
+                <div
+                  className={`flex h-8 w-8 items-center justify-center rounded-full ${
+                    active ? 'bg-[#191724] text-white' : 'bg-slate-100 text-slate-700 dark:bg-white/10 dark:text-slate-200'
+                  }`}
+                >
+                  <Icon className="h-4 w-4" />
+                </div>
+                <span className="text-[10px] font-extrabold leading-tight">{tile.label}</span>
+              </button>
+            );
+          })}
         </div>
 
         {/* Today's Full-Day Galla, Earnings & Expense Summary Box */}
@@ -2293,10 +2422,12 @@ export default function AdminPanel({
           </div>
         )}
       </main>
+        </div>
+      </div>
 
-      {/* Mobile Bottom Navigation Bar */}
-      <nav className="no-print fixed bottom-0 left-0 right-0 z-40 border-t border-slate-200 bg-white px-2 py-2 shadow-lg dark:border-white/10 dark:bg-[#141418]">
-        <div className="mx-auto flex max-w-md items-center justify-around">
+      {/* Mobile Floating Pill Bottom Navigation Bar (hidden on Desktop where Left Rail shows) */}
+      <nav className="no-print lg:hidden fixed bottom-3 left-1/2 z-40 w-[94%] max-w-md -translate-x-1/2">
+        <div className="flex items-center justify-around rounded-[26px] border border-white/10 bg-[#191724]/95 px-2 py-2 text-white shadow-2xl backdrop-blur-md">
           {[
             { id: 'tables', label: 'Tables', icon: LayoutGrid, badge: pendingApprovals.length },
             { id: 'orders', label: 'Orders', icon: ClipboardList },
@@ -2310,13 +2441,13 @@ export default function AdminPanel({
               <button
                 key={nav.id}
                 onClick={() => setTab(nav.id)}
-                className={`relative flex flex-col items-center gap-0.5 rounded-xl px-3 py-1 transition ${
-                  active ? 'text-orange-500' : 'text-slate-400 hover:text-slate-600'
+                className={`relative flex flex-col items-center gap-0.5 rounded-2xl px-3 py-1 transition ${
+                  active ? 'bg-[#FFE8DF] text-orange-600' : 'text-slate-400 hover:text-white'
                 }`}
               >
-                <Icon className="h-5 w-5" />
+                <Icon className="h-4.5 w-4.5" />
                 {nav.badge > 0 && (
-                  <span className="absolute right-1.5 top-0 flex h-4 w-4 items-center justify-center rounded-full bg-red-600 text-[9px] font-extrabold text-white">
+                  <span className="absolute right-1 top-0 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-600 px-1 text-[9px] font-extrabold text-white">
                     {nav.badge}
                   </span>
                 )}
