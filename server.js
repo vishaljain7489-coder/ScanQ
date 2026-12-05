@@ -15,7 +15,7 @@ import {
 } from './src/utils/geo.js';
 
 const SIGNING_SECRET = process.env.SCANQ_SECRET || 'scanq-secure-hmac-key-2026';
-const SUPERADMIN_PASS = process.env.SUPERADMIN_PASS || 'Vishal@2026';
+const SUPERADMIN_PASS = process.env.SUPERADMIN_PASS || '7489640013';
 
 function signTable(slug, tableNumber) {
   return crypto
@@ -154,23 +154,23 @@ function createDefaultRestaurant(slug = 'royal-spice', name = 'Royal Spice Kitch
       { id: 'cat-dessert', name: 'Desserts', icon: '🍨' }
     ],
     menu: [
-      { id: 'm1', categoryId: 'cat-roti', name: 'Tandoori Butter Roti', price: 30, veg: true, available: true, description: 'Crisp whole-wheat tandoori roti brushed with Amul butter.' },
-      { id: 'm2', categoryId: 'cat-roti', name: 'Garlic Naan', price: 65, veg: true, available: true, description: 'Soft leavened naan topped with roasted garlic & coriander.' },
-      { id: 'm3', categoryId: 'cat-roti', name: 'Lachha Paratha', price: 55, veg: true, available: true, description: 'Flaky multi-layered whole wheat paratha.' },
-      { id: 'm4', categoryId: 'cat-sabzi', name: 'Paneer Butter Masala', price: 240, veg: true, available: true, description: 'Rich creamy tomato-cashew gravy with soft cottage cheese cubes.' },
-      { id: 'm5', categoryId: 'cat-sabzi', name: 'Dal Makhani', price: 210, veg: true, available: true, description: 'Slow-cooked black lentils simmered overnight with cream & butter.' },
-      { id: 'm6', categoryId: 'cat-sabzi', name: 'Kadai Paneer', price: 250, veg: true, available: true, description: 'Spiced paneer tossed with bell peppers and freshly ground kadai masala.' },
-      { id: 'm7', categoryId: 'cat-sabzi', name: 'Jeera Rice', price: 140, veg: true, available: true, description: 'Fragrant basmati rice tempered with cumin and ghee.' },
-      { id: 'm8', categoryId: 'cat-fastfood', name: 'Crispy Veg Burger', price: 110, veg: true, available: true, description: 'Herb-crusted patty with melted cheese, lettuce & house sauce.' },
-      { id: 'm9', categoryId: 'cat-fastfood', name: 'Paneer Tikka Roll', price: 150, veg: true, available: true, description: 'Char-grilled paneer tikka wrapped in rumali roti with mint chutney.' },
-      { id: 'm10', categoryId: 'cat-fastfood', name: 'Peri-Peri French Fries', price: 120, veg: true, available: true, description: 'Golden crispy fries dusted with spicy peri-peri seasoning.' },
-      { id: 'm11', categoryId: 'cat-fastfood', name: 'Veg Hakka Noodles', price: 170, veg: true, available: true, description: 'Wok-tossed noodles with crunchy veggies and soy-garlic sauce.' },
-      { id: 'm12', categoryId: 'cat-drinks', name: 'Mineral Water (1L)', price: 20, veg: true, available: true, description: 'Chilled sealed drinking water bottle.' },
-      { id: 'm13', categoryId: 'cat-drinks', name: 'Masala Cold Drink', price: 60, veg: true, available: true, description: 'Refreshing fizzy cola with chatpata masala & lemon.' },
-      { id: 'm14', categoryId: 'cat-drinks', name: 'Fresh Lime Soda', price: 70, veg: true, available: true, description: 'Sweet & salted sparkling lime cooler.' },
-      { id: 'm15', categoryId: 'cat-drinks', name: 'Cold Coffee with Ice Cream', price: 130, veg: true, available: true, description: 'Thick blended iced coffee topped with vanilla scoop.' },
-      { id: 'm16', categoryId: 'cat-dessert', name: 'Hot Gulab Jamun (2 pcs)', price: 80, veg: true, available: true, description: 'Soft khoya dumplings soaked in warm cardamom syrup.' },
-      { id: 'm17', categoryId: 'cat-dessert', name: 'Sizzling Brownie', price: 160, veg: true, available: true, description: 'Warm chocolate brownie with vanilla ice cream & fudge.' }
+      { id: 'm1', categoryId: 'cat-roti', name: 'Tandoori Butter Roti', price: 30, veg: true, available: true, highlight: 'bestseller', image: 'https://images.unsplash.com/photo-1626074353765-517a681e40be?auto=format&fit=crop&w=600&q=80', description: 'Crisp whole-wheat tandoori roti brushed with Amul butter.' },
+      { id: 'm2', categoryId: 'cat-roti', name: 'Garlic Naan', price: 65, veg: true, available: true, image: 'https://images.unsplash.com/photo-1601050690597-df0568f70950?auto=format&fit=crop&w=600&q=80', description: 'Soft leavened naan topped with roasted garlic & coriander.' },
+      { id: 'm3', categoryId: 'cat-roti', name: 'Lachha Paratha', price: 55, veg: true, available: true, image: 'https://images.unsplash.com/photo-1631452180519-c014fe946bc7?auto=format&fit=crop&w=600&q=80', description: 'Flaky multi-layered whole wheat paratha.' },
+      { id: 'm4', categoryId: 'cat-sabzi', name: 'Paneer Butter Masala', price: 240, veg: true, available: true, highlight: 'trending', image: 'https://images.unsplash.com/photo-1631452180539-96aca7d48617?auto=format&fit=crop&w=600&q=80', description: 'Rich creamy tomato-cashew gravy with soft cottage cheese cubes.' },
+      { id: 'm5', categoryId: 'cat-sabzi', name: 'Dal Makhani', price: 210, veg: true, available: true, image: 'https://images.unsplash.com/photo-1546833999-b9f581a1996d?auto=format&fit=crop&w=600&q=80', description: 'Slow-cooked black lentils simmered overnight with cream & butter.' },
+      { id: 'm6', categoryId: 'cat-sabzi', name: 'Kadai Paneer', price: 250, veg: true, available: true, highlight: 'chef_special', image: 'https://images.unsplash.com/photo-1567188040759-fb8a883dc6d8?auto=format&fit=crop&w=600&q=80', description: 'Spiced paneer tossed with bell peppers and freshly ground kadai masala.' },
+      { id: 'm7', categoryId: 'cat-sabzi', name: 'Jeera Rice', price: 140, veg: true, available: true, image: 'https://images.unsplash.com/photo-1596797038530-2c107229654b?auto=format&fit=crop&w=600&q=80', description: 'Fragrant basmati rice tempered with cumin and ghee.' },
+      { id: 'm8', categoryId: 'cat-fastfood', name: 'Crispy Veg Burger', price: 110, veg: true, available: true, highlight: 'hot_deal', originalPrice: 149, image: 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?auto=format&fit=crop&w=600&q=80', description: 'Herb-crusted patty with melted cheese, lettuce & house sauce.' },
+      { id: 'm9', categoryId: 'cat-fastfood', name: 'Paneer Tikka Roll', price: 150, veg: true, available: true, image: 'https://images.unsplash.com/photo-1626700051175-6818013e1d4f?auto=format&fit=crop&w=600&q=80', description: 'Char-grilled paneer tikka wrapped in rumali roti with mint chutney.' },
+      { id: 'm10', categoryId: 'cat-fastfood', name: 'Peri-Peri French Fries', price: 120, veg: true, available: true, image: 'https://images.unsplash.com/photo-1573080496219-bb080dd4f877?auto=format&fit=crop&w=600&q=80', description: 'Golden crispy fries dusted with spicy peri-peri seasoning.' },
+      { id: 'm11', categoryId: 'cat-fastfood', name: 'Veg Hakka Noodles', price: 170, veg: true, available: true, image: 'https://images.unsplash.com/photo-1585032226651-759b368d7246?auto=format&fit=crop&w=600&q=80', description: 'Wok-tossed noodles with crunchy veggies and soy-garlic sauce.' },
+      { id: 'm12', categoryId: 'cat-drinks', name: 'Mineral Water (1L)', price: 20, veg: true, available: true, image: 'https://images.unsplash.com/photo-1548839140-29a749e1cf4d?auto=format&fit=crop&w=600&q=80', description: 'Chilled sealed drinking water bottle.' },
+      { id: 'm13', categoryId: 'cat-drinks', name: 'Masala Cold Drink', price: 60, veg: true, available: true, image: 'https://images.unsplash.com/photo-1622483767028-3f66f32aef97?auto=format&fit=crop&w=600&q=80', description: 'Refreshing fizzy cola with chatpata masala & lemon.' },
+      { id: 'm14', categoryId: 'cat-drinks', name: 'Fresh Lime Soda', price: 70, veg: true, available: true, image: 'https://images.unsplash.com/photo-1513558161293-cdaf765ed2fd?auto=format&fit=crop&w=600&q=80', description: 'Sweet & salted sparkling lime cooler.' },
+      { id: 'm15', categoryId: 'cat-drinks', name: 'Cold Coffee with Ice Cream', price: 130, veg: true, available: true, highlight: 'trending', image: 'https://images.unsplash.com/photo-1461023058943-07fcbe16d735?auto=format&fit=crop&w=600&q=80', description: 'Thick blended iced coffee topped with vanilla scoop.' },
+      { id: 'm16', categoryId: 'cat-dessert', name: 'Hot Gulab Jamun (2 pcs)', price: 80, veg: true, available: true, image: 'https://images.unsplash.com/photo-1666190092159-3171cf0fbb12?auto=format&fit=crop&w=600&q=80', description: 'Soft khoya dumplings soaked in warm cardamom syrup.' },
+      { id: 'm17', categoryId: 'cat-dessert', name: 'Sizzling Brownie', price: 160, veg: true, available: true, highlight: 'bestseller', image: 'https://images.unsplash.com/photo-1606313564200-e75d5e30476c?auto=format&fit=crop&w=600&q=80', description: 'Warm chocolate brownie with vanilla ice cream & fudge.' }
     ],
     orders: [],
     expenses: [],
@@ -204,7 +204,18 @@ function normalizeStore(store) {
       if (!r.hotel.geoFence.maxAccuracyMeters) r.hotel.geoFence.maxAccuracyMeters = 100;
     }
     if (!Array.isArray(r.categories) || r.categories.length === 0) r.categories = structuredClone(sample.categories);
-    if (!Array.isArray(r.menu) || r.menu.length === 0) r.menu = structuredClone(sample.menu);
+    if (!Array.isArray(r.menu) || r.menu.length === 0) {
+      r.menu = structuredClone(sample.menu);
+    } else {
+      // Backfill food images on existing default dishes if missing
+      r.menu = r.menu.map((item) => {
+        if (item.image) return item;
+        const match = sample.menu.find(
+          (s) => s.id === item.id || s.name.toLowerCase() === String(item.name || '').toLowerCase()
+        );
+        return match ? { ...item, image: match.image, highlight: item.highlight || match.highlight || '' } : item;
+      });
+    }
     if (!Array.isArray(r.outsideAttempts)) r.outsideAttempts = [];
     if (!Array.isArray(r.expenses)) r.expenses = [];
     if (!r.tableApprovals) r.tableApprovals = {};
@@ -255,8 +266,25 @@ function saveStore() {
   }
 }
 
+function getDemoInfo(sub) {
+  if (!sub || !sub.isDemo) return null;
+  const now = Date.now();
+  const expMs = sub.expiresAtMs || (sub.expiresAt ? new Date(sub.expiresAt + 'T23:59:59').getTime() : 0);
+  const diffMs = expMs - now;
+  const daysLeft = Math.max(0, Math.ceil(diffMs / (24 * 60 * 60 * 1000)));
+  const expired = sub.status !== 'active' || diffMs <= 0;
+  return {
+    isDemo: true,
+    daysLeft,
+    totalDays: Number(sub.demoDays) || 7,
+    expiresAt: sub.expiresAt || '',
+    expired
+  };
+}
+
 function isSubscriptionActive(sub) {
   if (!sub || sub.status !== 'active') return false;
+  if (sub.expiresAtMs && Date.now() > Number(sub.expiresAtMs)) return false;
   if (sub.expiresAt) {
     const today = new Date().toISOString().slice(0, 10);
     if (sub.expiresAt < today) return false;
@@ -268,6 +296,7 @@ function getSafeTenantState(tenant) {
   if (!tenant) return tenant;
   const { dailyDiningPin, dailyPinDate, securityMode, adminPin, kitchenPin, ...cleanHotel } = tenant.hotel || {};
   const { ownerPassword, ...cleanSubscription } = tenant.subscription || {};
+  const demoInfo = getDemoInfo(tenant.subscription);
   const safeApprovals = {};
   for (const [k, a] of Object.entries(tenant.tableApprovals || {})) {
     if (!a) continue;
@@ -287,6 +316,7 @@ function getSafeTenantState(tenant) {
       tableLockEnabled: tenant.hotel?.tableLockEnabled !== false
     },
     subscription: cleanSubscription,
+    demoInfo,
     categories: tenant.categories || [],
     menu: tenant.menu || [],
     orders: tenant.orders || [],
@@ -1156,7 +1186,9 @@ app.post('/api/superadmin/leads/:id/approve', requireSuperAdmin, (req, res) => {
 });
 
 app.get('/api/superadmin/restaurants', requireSuperAdmin, (req, res) => {
-  const list = Object.values(saasStore.restaurants).map((r) => ({
+  const list = Object.values(saasStore.restaurants)
+    .filter((r) => !r.subscription?.isDemo)
+    .map((r) => ({
     slug: r.slug,
     name: r.hotel.name,
     hotelCode: r.hotel.hotelCode || r.slug.toUpperCase(),
@@ -1273,6 +1305,143 @@ app.patch('/api/superadmin/restaurants/:slug', requireSuperAdmin, (req, res) => 
     isServiceActive: isSubscriptionActive(tenant.subscription)
   });
   res.json(tenant.subscription);
+});
+
+// 7-Day Random Demo Link Generator & Tracker (Only SuperAdmin can create/view/convert)
+app.get('/api/superadmin/demos', requireSuperAdmin, (req, res) => {
+  const demos = Object.values(saasStore.restaurants)
+    .filter((r) => r.subscription?.isDemo)
+    .map((r) => {
+      const info = getDemoInfo(r.subscription);
+      return {
+        slug: r.slug,
+        name: r.hotel?.name || 'Demo Restaurant',
+        phone: r.subscription?.ownerPhone || '',
+        email: r.subscription?.ownerEmail || '',
+        totalTables: r.hotel?.totalTables || 8,
+        table1Sig: signTable(r.slug, 1),
+        createdAt: r.subscription?.demoStartedAt || '',
+        expiresAt: info?.expiresAt || '',
+        daysLeft: info?.daysLeft ?? 0,
+        expired: Boolean(info?.expired),
+        ordersCount: (r.orders || []).length
+      };
+    })
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  res.json(demos);
+});
+
+app.post('/api/superadmin/demos', requireSuperAdmin, (req, res) => {
+  const { name = '', phone = '', email = '', days = 7, totalTables = 8 } = req.body || {};
+  if (!String(name).trim() || !String(phone).trim()) {
+    return res.status(400).json({ error: 'Restaurant/Prospect Name and Mobile Number are required.' });
+  }
+  const cleanDays = Math.max(1, Math.min(30, Number(days) || 7));
+  let slug = '';
+  for (let i = 0; i < 6; i++) {
+    const candidate = `demo-${crypto.randomBytes(3).toString('hex')}`;
+    if (!saasStore.restaurants[candidate]) {
+      slug = candidate;
+      break;
+    }
+  }
+  if (!slug) slug = `demo-${Date.now().toString(36)}`;
+
+  const restaurant = createDefaultRestaurant(slug, String(name).trim(), String(name).trim());
+  restaurant.hotel.totalTables = Math.max(1, Number(totalTables) || 8);
+  restaurant.hotel.adminPin = '1234';
+  restaurant.hotel.kitchenPin = '1234';
+
+  const nowMs = Date.now();
+  const expDate = new Date(nowMs + cleanDays * 24 * 60 * 60 * 1000);
+  const expiresAt = expDate.toISOString().slice(0, 10);
+
+  restaurant.subscription = {
+    isDemo: true,
+    demoDays: cleanDays,
+    demoStartedAt: new Date(nowMs).toISOString(),
+    ownerName: String(name).trim(),
+    ownerPhone: String(phone).trim(),
+    ownerEmail: String(email || '').trim().toLowerCase(),
+    ownerPassword: '',
+    planName: `${cleanDays}-Day Free Demo (₹0)`,
+    planPrice: 0,
+    setupFee: 0,
+    status: 'active',
+    expiresAt,
+    expiresAtMs: expDate.getTime()
+  };
+
+  saasStore.restaurants[slug] = restaurant;
+  saveStore();
+  res.status(201).json({
+    ok: true,
+    slug,
+    name: restaurant.hotel.name,
+    phone: restaurant.subscription.ownerPhone,
+    email: restaurant.subscription.ownerEmail,
+    daysLeft: cleanDays,
+    expiresAt,
+    expired: false,
+    table1Sig: signTable(slug, 1)
+  });
+});
+
+app.post('/api/superadmin/demos/:slug/convert', requireSuperAdmin, (req, res) => {
+  const tenant = saasStore.restaurants[req.params.slug];
+  if (!tenant) return res.status(404).json({ error: 'Demo restaurant not found' });
+  const {
+    ownerEmail = '',
+    ownerPassword = '',
+    adminPin = '',
+    kitchenPin = '',
+    planName = 'Monthly (₹999)',
+    planPrice = 999,
+    setupFee = 2500
+  } = req.body || {};
+
+  const cleanEmail = String(ownerEmail || tenant.subscription?.ownerEmail || `${tenant.slug}@scanq.in`)
+    .trim()
+    .toLowerCase();
+  const cleanPass = String(ownerPassword || '').trim() || `SQ${Math.floor(1000 + Math.random() * 9000)}`;
+  if (String(adminPin).trim()) tenant.hotel.adminPin = String(adminPin).trim();
+  if (String(kitchenPin).trim()) tenant.hotel.kitchenPin = String(kitchenPin).trim();
+
+  const exp = new Date();
+  const months = planName.includes('6') ? 6 : planName.includes('12') || planName.includes('Annual') ? 12 : 1;
+  exp.setMonth(exp.getMonth() + months);
+
+  tenant.subscription = {
+    ...tenant.subscription,
+    isDemo: false,
+    ownerEmail: cleanEmail,
+    ownerPassword: cleanPass,
+    planName,
+    planPrice: Number(planPrice) || 0,
+    setupFee: Number(setupFee) || 0,
+    status: 'active',
+    expiresAt: exp.toISOString().slice(0, 10),
+    expiresAtMs: null
+  };
+
+  saveStore();
+  broadcast(tenant.slug, 'subscription_updated', {
+    ...tenant.subscription,
+    isServiceActive: isSubscriptionActive(tenant.subscription)
+  });
+  res.json({
+    ok: true,
+    slug: tenant.slug,
+    name: tenant.hotel?.name,
+    credentials: {
+      slug: tenant.slug,
+      hotelCode: tenant.hotel?.hotelCode || tenant.slug.toUpperCase(),
+      ownerEmail: cleanEmail,
+      ownerPassword: cleanPass,
+      adminPin: tenant.hotel?.adminPin || '1234',
+      kitchenPin: tenant.hotel?.kitchenPin || '1234'
+    }
+  });
 });
 
 // Restaurant Portal Login (Email + Password)

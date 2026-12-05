@@ -658,6 +658,24 @@ export default function AdminPanel({
           </header>
 
           <main className="mx-auto max-w-6xl">
+        {/* 7-Day Free Demo Daily Validity Banner */}
+        {state?.demoInfo?.isDemo && (
+          <div className="no-print mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-purple-300 bg-gradient-to-r from-purple-50 to-orange-50 px-4 py-2.5 text-xs shadow-xs dark:border-purple-500/40 dark:from-purple-500/20 dark:to-orange-500/15">
+            <div className="font-extrabold text-purple-950 dark:text-purple-100">
+              🎁 7-Day Free Demo Mode •{' '}
+              <span className="text-orange-600 dark:text-orange-300">
+                {state.demoInfo.daysLeft} Day(s) Remaining
+              </span>{' '}
+              <span className="font-semibold text-slate-600 dark:text-slate-300">
+                (Valid till {state.demoInfo.expiresAt})
+              </span>
+            </div>
+            <span className="rounded-full bg-purple-600 px-3 py-1 text-[10px] font-black text-white">
+              Demo PIN: 1234
+            </span>
+          </div>
+        )}
+
         {/* Instant Confirmation Toast */}
         {adminToast && (
           <div className="no-print mb-3 flex items-center justify-between gap-2 rounded-2xl border border-emerald-400/50 bg-emerald-600 px-4 py-2.5 text-white shadow-lg">

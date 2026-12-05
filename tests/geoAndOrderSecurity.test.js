@@ -349,7 +349,7 @@ test('Server-side geofence, QR session token, rate limit & Admin approval flow',
 
     // SuperAdmin Authentication + Market Trial Onboarding Test
     const superLogin = await api('/api/superadmin/login', 'POST', {
-      password: process.env.SUPERADMIN_PASS || 'Vishal@2026'
+      password: process.env.SUPERADMIN_PASS || '7489640013'
     });
     assert.equal(superLogin.status, 200);
     assert.ok(superLogin.data.token, 'Expected SuperAdmin auth token');

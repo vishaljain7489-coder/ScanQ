@@ -47,8 +47,14 @@ export default function SuperAdminPanel({ navigate }) {
 
   const [restaurants, setRestaurants] = useState([]);
   const [leads, setLeads] = useState([]);
+  const [demos, setDemos] = useState([]);
   const [loading, setLoading] = useState(true);
   const [form, setForm] = useState(EMPTY_FORM);
+  const [demoForm, setDemoForm] = useState({ name: '', phone: '', email: '' });
+  const [creatingDemo, setCreatingDemo] = useState(false);
+  const [generatedDemo, setGeneratedDemo] = useState(null);
+  const [copiedDemoSlug, setCopiedDemoSlug] = useState('');
+  const [convertTarget, setConvertTarget] = useState(null);
   const [createErr, setCreateErr] = useState('');
   const [creating, setCreating] = useState(false);
   const [createdInfo, setCreatedInfo] = useState(null);
@@ -81,14 +87,17 @@ export default function SuperAdminPanel({ navigate }) {
     }
     setLoading(true);
     try {
-      const [resR, resL] = await Promise.all([
+      const [resR, resL, resD] = await Promise.all([
         superFetch('/api/superadmin/restaurants'),
-        superFetch('/api/superadmin/leads')
+        superFetch('/api/superadmin/leads'),
+        superFetch('/api/superadmin/demos')
       ]);
       const rData = await resR.json();
       const lData = await resL.json();
+      const dData = await resD.json();
       setRestaurants(Array.isArray(rData) ? rData : []);
       setLeads(Array.isArray(lData) ? lData : []);
+      setDemos(Array.isArray(dData) ? dData : []);
     } catch {
       // handled by 401 relock
     } finally {
@@ -418,6 +427,276 @@ export default function SuperAdminPanel({ navigate }) {
             </p>
           </div>
         </div>
+
+        {/* 7-Day Random Demo Link Generator & Active/Expired Tracker (Only SuperAdmin) */}
+        <div className="mt-6 rounded-2xl border border-purple-200 dark:border-purple-500/30 bg-white dark:bg-[#17171D] p-5 shadow-2xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                🎁 7-Day Free Demo Link Generator (50+ Prospects)
+              </h2>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Har bar naya random demo link banega (alag data, zero email/password barrier, daily remaining validity banner ke saath). Baad mein 1-click me Real Paid Client me convert karein!
+              </p>
+            </div>
+            <div className="flex items-center gap-2 text-xs font-bold">
+              <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
+                Active: {demos.filter((d) => !d.expired).length}
+              </span>
+              <span className="rounded-full bg-red-100 px-2.5 py-1 text-red-700 dark:bg-red-500/20 dark:text-red-300">
+                Expired: {demos.filter((d) => d.expired).length}
+              </span>
+            </div>
+          </div>
+
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!demoForm.name.trim() || !demoForm.phone.trim()) return;
+              setCreatingDemo(true);
+              try {
+                const res = await superFetch('/api/superadmin/demos', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ ...demoForm, days: 7 })
+                });
+                const data = await res.json();
+                if (res.ok) {
+                  setGeneratedDemo(data);
+                  setDemoForm({ name: '', phone: '', email: '' });
+                  loadList();
+                }
+              } finally {
+                setCreatingDemo(false);
+              }
+            }}
+            className="mt-4 grid gap-2 sm:grid-cols-4"
+          >
+            <input
+              type="text"
+              required
+              placeholder="Restaurant / Prospect Name *"
+              value={demoForm.name}
+              onChange={(e) => setDemoForm({ ...demoForm, name: e.target.value })}
+              className="rounded-xl border border-slate-200 dark:border-white/10 dark:bg-[#101015] dark:text-white px-3 py-2 text-xs"
+            />
+            <input
+              type="tel"
+              required
+              placeholder="Mobile Number *"
+              value={demoForm.phone}
+              onChange={(e) => setDemoForm({ ...demoForm, phone: e.target.value })}
+              className="rounded-xl border border-slate-200 dark:border-white/10 dark:bg-[#101015] dark:text-white px-3 py-2 text-xs"
+            />
+            <input
+              type="email"
+              placeholder="Email (Optional)"
+              value={demoForm.email}
+              onChange={(e) => setDemoForm({ ...demoForm, email: e.target.value })}
+              className="rounded-xl border border-slate-200 dark:border-white/10 dark:bg-[#101015] dark:text-white px-3 py-2 text-xs"
+            />
+            <button
+              type="submit"
+              disabled={creatingDemo}
+              className="rounded-full bg-gradient-to-r from-purple-600 to-orange-500 px-4 py-2 text-xs font-extrabold text-white shadow-sm hover:brightness-105 disabled:opacity-60"
+            >
+              {creatingDemo ? 'Generating...' : '⚡ Generate 7-Day Demo Link'}
+            </button>
+          </form>
+
+          {generatedDemo && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-xs dark:border-emerald-500/30 dark:bg-emerald-500/10">
+              <div>
+                <p className="font-extrabold text-emerald-900 dark:text-emerald-200">
+                  ✅ Random Demo Created: {generatedDemo.name} (Valid 7 Days till {generatedDemo.expiresAt})
+                </p>
+                <p className="font-mono text-[11px] text-emerald-700 dark:text-emerald-300">
+                  Admin Link: {window.location.origin}/r/{generatedDemo.slug}/admin (PIN: 1234)
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  const origin = window.location.origin;
+                  const text = [
+                    `*ScanQ 7-Day Free Live Demo — ${generatedDemo.name}*`,
+                    `Validity: 7 Days (Till ${generatedDemo.expiresAt})`,
+                    `Admin Panel: ${origin}/r/${generatedDemo.slug}/admin (PIN: 1234)`,
+                    `Kitchen KDS: ${origin}/r/${generatedDemo.slug}/kitchen (PIN: 1234)`,
+                    `Customer Table #1 QR: ${origin}/q/${generatedDemo.slug}/1/${generatedDemo.table1Sig}`
+                  ].join('\n');
+                  try {
+                    await navigator.clipboard.writeText(text);
+                    setCopiedDemoSlug(generatedDemo.slug);
+                    setTimeout(() => setCopiedDemoSlug(''), 2500);
+                  } catch {}
+                }}
+                className="rounded-full bg-emerald-600 px-3.5 py-1.5 text-xs font-extrabold text-white hover:bg-emerald-500"
+              >
+                {copiedDemoSlug === generatedDemo.slug ? 'Copied ✅' : 'Copy WhatsApp Demo Link'}
+              </button>
+            </div>
+          )}
+
+          {demos.length > 0 && (
+            <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3 max-h-72 overflow-y-auto pr-1">
+              {demos.map((d) => (
+                <div
+                  key={d.slug}
+                  className={`rounded-xl border p-3 text-xs ${
+                    d.expired
+                      ? 'border-red-200 bg-red-50/70 dark:border-red-500/30 dark:bg-red-500/10'
+                      : 'border-slate-200 bg-slate-50 dark:border-white/10 dark:bg-[#121217]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate font-extrabold text-slate-900 dark:text-white">{d.name}</span>
+                    <span
+                      className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-black ${
+                        d.expired
+                          ? 'bg-red-600 text-white'
+                          : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
+                      }`}
+                    >
+                      {d.expired ? '🔴 Expired' : `🟢 ${d.daysLeft}d left`}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-400">
+                    📞 {d.phone} {d.email ? `• ✉️ ${d.email}` : ''}
+                  </p>
+                  <p className="mt-0.5 text-[10px] font-mono text-slate-500">
+                    /{d.slug} • Orders: {d.ordersCount} • Exp: {d.expiresAt}
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/r/${d.slug}/admin`)}
+                      className="rounded-lg bg-slate-900 px-2.5 py-1 text-[10px] font-bold text-white dark:bg-white/15"
+                    >
+                      Open Admin
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const origin = window.location.origin;
+                        const text = `${origin}/r/${d.slug}/admin (PIN: 1234) | Demo valid till ${d.expiresAt}`;
+                        try {
+                          await navigator.clipboard.writeText(text);
+                          setCopiedDemoSlug(d.slug);
+                          setTimeout(() => setCopiedDemoSlug(''), 2000);
+                        } catch {}
+                      }}
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[10px] font-bold text-slate-700 dark:border-white/15 dark:bg-white/5 dark:text-slate-200"
+                    >
+                      {copiedDemoSlug === d.slug ? 'Copied!' : 'Copy Link'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setConvertTarget({
+                          slug: d.slug,
+                          name: d.name,
+                          ownerEmail: d.email || `${d.slug}@scanq.in`,
+                          ownerPassword: '',
+                          adminPin: '1234',
+                          kitchenPin: '1234',
+                          planName: 'Monthly (₹999)',
+                          planPrice: 999,
+                          setupFee: 2500
+                        })
+                      }
+                      className="rounded-lg bg-orange-500 px-2.5 py-1 text-[10px] font-extrabold text-white hover:bg-orange-600"
+                    >
+                      🚀 Convert to Paid
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Convert Demo to Real Paid Client Modal */}
+        {convertTarget && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const res = await superFetch(`/api/superadmin/demos/${convertTarget.slug}/convert`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify(convertTarget)
+                });
+                const data = await res.json();
+                if (res.ok) {
+                  setCreatedInfo({
+                    name: data.name,
+                    table1Sig: '',
+                    planName: convertTarget.planName,
+                    expiresAt: 'Active (Paid)',
+                    ...data.credentials
+                  });
+                  setConvertTarget(null);
+                  loadList();
+                }
+              }}
+              className="w-full max-w-sm rounded-3xl border border-slate-200 bg-white p-5 space-y-3 shadow-2xl dark:border-white/10 dark:bg-[#17171D]"
+            >
+              <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                🚀 Convert Demo to Real Paid Client ({convertTarget.name})
+              </h3>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Saara menu, photos aur hisab data safe rahega. Email, Password aur Plan set karein:
+              </p>
+              <input
+                type="email"
+                required
+                placeholder="Owner Email"
+                value={convertTarget.ownerEmail}
+                onChange={(e) => setConvertTarget({ ...convertTarget, ownerEmail: e.target.value })}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-white/15 dark:bg-[#101015] dark:text-white"
+              />
+              <input
+                type="text"
+                placeholder="Owner Password (auto if blank)"
+                value={convertTarget.ownerPassword}
+                onChange={(e) => setConvertTarget({ ...convertTarget, ownerPassword: e.target.value })}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-white/15 dark:bg-[#101015] dark:text-white"
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  placeholder="Admin PIN"
+                  value={convertTarget.adminPin}
+                  onChange={(e) => setConvertTarget({ ...convertTarget, adminPin: e.target.value })}
+                  className="rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-white/15 dark:bg-[#101015] dark:text-white"
+                />
+                <input
+                  type="text"
+                  placeholder="Kitchen PIN"
+                  value={convertTarget.kitchenPin}
+                  onChange={(e) => setConvertTarget({ ...convertTarget, kitchenPin: e.target.value })}
+                  className="rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-white/15 dark:bg-[#101015] dark:text-white"
+                />
+              </div>
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="submit"
+                  className="flex-1 rounded-full bg-emerald-600 py-2 text-xs font-extrabold text-white hover:bg-emerald-500"
+                >
+                  Activate Paid Account
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConvertTarget(null)}
+                  className="rounded-full border border-slate-200 px-4 py-2 text-xs font-bold dark:border-white/15"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
 
         <div className="mt-6 grid gap-6 lg:grid-cols-3">
           {/* Onboard New Restaurant */}
