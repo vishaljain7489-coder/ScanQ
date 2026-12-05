@@ -25,7 +25,11 @@ import {
   MessageSquarePlus,
   ChefHat,
   Sun,
-  Moon
+  Moon,
+  LayoutGrid,
+  SlidersHorizontal,
+  ShoppingBag,
+  ChevronRight
 } from 'lucide-react';
 import { playChime, notifyBrowser, calcDistanceMeters, speakHindiAlert, attachAudioUnlock, captureStrictGPS, useTheme } from '../hooks/useScanQ';
 import { validateGeoCheck } from '../utils/geo';
@@ -125,6 +129,7 @@ export default function CustomerPanel({
   const [activeTab, setActiveTab] = useState('home');
   const [activeCategory, setActiveCategory] = useState('all');
   const [search, setSearch] = useState('');
+  const [vegOnly, setVegOnly] = useState(false);
   const [cart, setCart] = useState({});
   const [itemNotes, setItemNotes] = useState({});
   const [selectedDish, setSelectedDish] = useState(null);
@@ -773,11 +778,12 @@ export default function CustomerPanel({
 
   const filteredMenu = useMemo(() => {
     return menu.filter((item) => {
+      if (vegOnly && !item.veg) return false;
       if (activeCategory !== 'all' && item.categoryId !== activeCategory) return false;
       if (search.trim() && !item.name.toLowerCase().includes(search.trim().toLowerCase())) return false;
       return true;
     });
-  }, [menu, activeCategory, search]);
+  }, [menu, activeCategory, search, vegOnly]);
 
   const cartItems = useMemo(() => {
     return Object.entries(cart)
@@ -1359,7 +1365,7 @@ export default function CustomerPanel({
   }
 
   return (
-    <div className="mx-auto min-h-screen max-w-md bg-[#FFFBF7] pb-24 text-slate-900 shadow-2xl dark:bg-[#0D0D11] dark:text-slate-100 transition-colors">
+    <div className="mx-auto min-h-screen max-w-md bg-[#FAF6F1] pb-28 text-slate-900 shadow-2xl dark:bg-[#0D0D11] dark:text-slate-100 transition-colors">
       <div className="sticky top-0 z-30">
         {/* Settled / Green Bill Banner: Keeps Paid Bill viewable while QR is Re-Locked */}
         {sessionSettledLocked && (
@@ -1383,48 +1389,60 @@ export default function CustomerPanel({
             </button>
           </div>
         )}
-        {/* Dark Charcoal Header (Matches ScanQ Mockup) */}
-        <header className="bg-[#141414] px-4 py-3 text-white shadow-md dark:border-b dark:border-white/10">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              {activeTab !== 'home' && (
+        {/* Clean Editorial Header */}
+        <header className="bg-[#FAF6F1]/95 backdrop-blur-md px-4 pb-3 pt-3.5 text-slate-900 border-b border-slate-200/70 dark:bg-[#0D0D11]/95 dark:text-white dark:border-white/10">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              {activeTab !== 'home' ? (
                 <button
                   onClick={() => setActiveTab('home')}
-                  className="rounded-lg bg-white/10 p-1.5 text-slate-200 hover:bg-white/20"
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-slate-200/80 bg-white text-slate-700 shadow-2xs hover:bg-slate-50 dark:border-white/10 dark:bg-[#17171D] dark:text-slate-200"
                   title="Back to Table Home"
                 >
                   <ArrowLeft className="h-4 w-4" />
                 </button>
+              ) : (
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-slate-200/80 bg-white text-orange-600 shadow-2xs dark:border-white/10 dark:bg-[#17171D] dark:text-orange-400">
+                  <ChefHat className="h-5 w-5" />
+                </div>
               )}
-              <ScanQLogo size="sm" />
+              <div className="min-w-0">
+                <p className="truncate text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                  Hi, {guestName || 'Guest'} 👋 • Table #{tableNumber}
+                  {minutesLeft != null && !sessionSettledLocked ? ` (${minutesLeft}m)` : ''}
+                </p>
+                <h1 className="truncate text-sm font-extrabold tracking-tight text-slate-900 dark:text-white">
+                  {hotel.name}
+                </h1>
+              </div>
             </div>
 
-            <div className="flex items-center gap-1.5">
-              <span className="rounded-full bg-orange-500/20 px-2.5 py-1 text-[11px] font-bold text-orange-300 border border-orange-500/40">
-                Table #{tableNumber}{minutesLeft != null && !sessionSettledLocked ? ` • ⏳${minutesLeft}m` : ''}
-              </span>
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 onClick={toggleTheme}
-                className="rounded-full bg-white/10 p-2 text-amber-300 hover:bg-white/20 transition"
+                className="flex h-10 w-10 items-center justify-center rounded-2xl border border-slate-200/80 bg-white text-slate-700 shadow-2xs hover:bg-slate-50 transition dark:border-white/10 dark:bg-[#17171D] dark:text-amber-300"
                 title={dark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
               >
                 {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
               </button>
               <button
                 onClick={enableNotifications}
-                className="rounded-full bg-white/10 p-2 text-orange-400 hover:bg-white/20"
+                className="relative flex h-10 w-10 items-center justify-center rounded-2xl border border-slate-200/80 bg-white text-slate-700 shadow-2xs hover:bg-slate-50 dark:border-white/10 dark:bg-[#17171D] dark:text-slate-200"
                 title="Notifications"
               >
                 <Bell className="h-4 w-4" />
+                {tableOrders.length > 0 && (
+                  <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-red-500 ring-2 ring-white dark:ring-[#17171D]" />
+                )}
               </button>
               <button
                 onClick={() => setCartOpen(true)}
-                className="relative rounded-full bg-white/10 p-2 text-white hover:bg-white/20"
+                className="relative flex h-10 w-10 items-center justify-center rounded-2xl border border-slate-200/80 bg-white text-slate-800 shadow-2xs hover:bg-slate-50 dark:border-white/10 dark:bg-[#17171D] dark:text-white"
                 title="View Cart"
               >
-                <ShoppingCart className="h-4 w-4" />
+                <ShoppingBag className="h-4 w-4" />
                 {cartCount > 0 && (
-                  <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-orange-500 text-[10px] font-extrabold text-white">
+                  <span className="absolute -right-1 -top-1 flex h-4.5 min-w-[18px] items-center justify-center rounded-full bg-[#DC2626] px-1 text-[10px] font-extrabold text-white shadow-xs">
                     {cartCount}
                   </span>
                 )}
@@ -1477,135 +1495,328 @@ export default function CustomerPanel({
         </div>
       )}
 
-      {/* TAB 1: HOME / WELCOME PAGE */}
+      {/* TAB 1: EDITORIAL HOME / DISCOVERY PAGE */}
       {activeTab === 'home' && (
-        <div>
-          {/* Warm Dark Restaurant Hero */}
-          <div className="relative overflow-hidden bg-gradient-to-b from-[#1A120B] via-[#2B1B10] to-[#141414] px-5 pb-10 pt-8 text-center text-white">
-            <div className="mx-auto inline-flex items-center gap-1.5 rounded-full border border-orange-400/40 bg-orange-500/20 px-3.5 py-1 text-xs font-bold text-orange-300">
-              📍 Sitting at Table No. {tableNumber}
+        <div className="px-4 pt-3.5 space-y-5">
+          {/* Search + Veg Filter Pill Row */}
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1">
+              <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  if (e.target.value.trim()) setActiveTab('menu');
+                }}
+                placeholder={`Search dishes at ${hotel.name}...`}
+                className="w-full rounded-2xl border border-slate-200/80 bg-white py-2.5 pl-10 pr-4 text-xs font-medium text-slate-900 shadow-2xs focus:border-orange-400 focus:outline-none dark:border-white/10 dark:bg-[#17171D] dark:text-white dark:placeholder-slate-500"
+              />
             </div>
-            <h1 className="mt-4 text-2xl font-extrabold leading-tight">
-              Welcome to <br />
-              <span className="text-orange-400">{hotel.name}</span>
-            </h1>
-            <p className="mt-2 text-xs text-slate-300">{hotel.tagline}</p>
+            <button
+              type="button"
+              onClick={() => {
+                setVegOnly((v) => !v);
+                setActiveTab('menu');
+              }}
+              title="Toggle Pure Veg Filter"
+              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border shadow-2xs transition ${
+                vegOnly
+                  ? 'border-emerald-500 bg-emerald-500 text-white'
+                  : 'border-slate-200/80 bg-white text-slate-700 hover:bg-slate-50 dark:border-white/10 dark:bg-[#17171D] dark:text-slate-200'
+              }`}
+            >
+              <SlidersHorizontal className="h-4 w-4" />
+            </button>
+          </div>
 
-            {/* Food Showcase Circle */}
-            <div className="mx-auto mt-6 flex h-32 w-32 items-center justify-center rounded-full border-4 border-orange-400/30 bg-gradient-to-tr from-orange-500/30 to-amber-300/20 text-6xl shadow-2xl">
+          {/* Rich Crimson-Orange Hero Showcase Card */}
+          <div className="relative overflow-hidden rounded-[26px] bg-gradient-to-br from-[#7F1D1D] via-[#B91C1C] to-[#EA580C] p-5 text-white shadow-lg">
+            <div className="relative z-10 max-w-[66%]">
+              <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-200 backdrop-blur-xs">
+                🔥 Table #{tableNumber} • Fresh
+              </span>
+              <h2 className="mt-2.5 text-xl font-black leading-tight tracking-tight">
+                Crave Fresh Flavors Today!
+              </h2>
+              <p className="mt-1.5 text-[11px] leading-relaxed text-orange-100/90 line-clamp-2">
+                {hotel.tagline || 'Handcrafted kitchen specials served hot straight to your table.'}
+              </p>
+              <button
+                onClick={() => setActiveTab('menu')}
+                className="mt-3.5 inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-2 text-xs font-extrabold text-[#B91C1C] shadow-md transition hover:bg-orange-50 active:scale-95"
+              >
+                Order Now <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <div className="pointer-events-none absolute -bottom-4 -right-3 flex h-36 w-36 items-center justify-center rounded-full bg-white/10 text-7xl shadow-inner backdrop-blur-xs">
               🍛
             </div>
           </div>
 
-          {/* White Rounded Sheet */}
-          <div className="-mt-5 rounded-t-3xl bg-[#FFFBF7] px-5 pt-6 dark:bg-[#0D0D11]">
-            {/* 3 Quick Action Circles (Matches Image 2) */}
-            <div className="grid grid-cols-3 gap-3">
+          {/* Circular Category Icons Strip */}
+          <div>
+            <div className="flex gap-3.5 overflow-x-auto pb-1 no-scrollbar">
               <button
-                onClick={() => setActiveTab('menu')}
-                className="flex flex-col items-center rounded-2xl border border-slate-100 bg-white p-3.5 shadow-xs transition active:scale-95 dark:border-white/10 dark:bg-[#17171D]"
+                onClick={() => {
+                  setActiveCategory('all');
+                  setActiveTab('menu');
+                }}
+                className="flex shrink-0 flex-col items-center gap-1.5"
               >
-                <div className="flex h-11 w-11 items-center justify-center rounded-full bg-orange-100 text-orange-600 dark:bg-orange-500/20 dark:text-orange-400">
-                  <UtensilsCrossed className="h-5 w-5" />
+                <div
+                  className={`flex h-14 w-14 items-center justify-center rounded-full border text-2xl shadow-2xs transition ${
+                    activeCategory === 'all'
+                      ? 'border-orange-500 bg-orange-100 ring-2 ring-orange-400/40 dark:bg-orange-500/20'
+                      : 'border-slate-200/80 bg-white dark:border-white/10 dark:bg-[#17171D]'
+                  }`}
+                >
+                  🍽️
                 </div>
-                <span className="mt-2 text-xs font-bold text-slate-800 dark:text-slate-100">View Menu</span>
+                <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">All Items</span>
               </button>
-
-              <button
-                onClick={() => setActiveTab('staff')}
-                className="flex flex-col items-center rounded-2xl border border-slate-100 bg-white p-3.5 shadow-xs transition active:scale-95 dark:border-white/10 dark:bg-[#17171D]"
-              >
-                <div className="flex h-11 w-11 items-center justify-center rounded-full bg-orange-100 text-orange-600 dark:bg-orange-500/20 dark:text-orange-400">
-                  <UserRoundCheck className="h-5 w-5" />
-                </div>
-                <span className="mt-2 text-xs font-bold text-slate-800 dark:text-slate-100">Call Staff</span>
-              </button>
-
-              <button
-                onClick={() => setActiveTab('feedback')}
-                className="flex flex-col items-center rounded-2xl border border-slate-100 bg-white p-3.5 shadow-xs transition active:scale-95 dark:border-white/10 dark:bg-[#17171D]"
-              >
-                <div className="flex h-11 w-11 items-center justify-center rounded-full bg-orange-100 text-orange-600 dark:bg-orange-500/20 dark:text-orange-400">
-                  <Star className="h-5 w-5" />
-                </div>
-                <span className="mt-2 text-xs font-bold text-slate-800 dark:text-slate-100">Give Feedback</span>
-              </button>
+              {categories.map((cat) => (
+                <button
+                  key={cat.id}
+                  onClick={() => {
+                    setActiveCategory(cat.id);
+                    setActiveTab('menu');
+                  }}
+                  className="flex shrink-0 flex-col items-center gap-1.5"
+                >
+                  <div
+                    className={`flex h-14 w-14 items-center justify-center rounded-full border text-2xl shadow-2xs transition ${
+                      activeCategory === cat.id
+                        ? 'border-orange-500 bg-orange-100 ring-2 ring-orange-400/40 dark:bg-orange-500/20'
+                        : 'border-slate-200/80 bg-white dark:border-white/10 dark:bg-[#17171D]'
+                    }`}
+                  >
+                    {cat.icon || '🥘'}
+                  </div>
+                  <span className="max-w-[64px] truncate text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                    {cat.name}
+                  </span>
+                </button>
+              ))}
             </div>
+          </div>
 
-            {/* Big Orange Start Ordering CTA */}
-            <button
-              onClick={() => setActiveTab('menu')}
-              className="mt-5 flex w-full items-center justify-center gap-2 rounded-full bg-orange-500 py-3.5 text-sm font-extrabold text-white shadow-lg shadow-orange-500/30 transition hover:bg-orange-600 active:scale-[0.98]"
-            >
-              Start Ordering →
-            </button>
-
-            {/* Quick Active Order Banner if any */}
-            {tableOrders.length > 0 && (
-              <div
-                onClick={() => setActiveTab('orders')}
-                className="mt-5 flex cursor-pointer items-center justify-between rounded-2xl border border-orange-200 bg-orange-50 p-4 dark:border-orange-500/30 dark:bg-orange-500/10"
-              >
-                <div>
-                  <p className="text-xs font-extrabold text-orange-800 dark:text-orange-300">
-                    Active Orders on Table #{tableNumber}
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-orange-700 dark:text-orange-200/80">
-                    Tap to track live kitchen status & bill
-                  </p>
-                </div>
-                <span className="rounded-full bg-orange-500 px-3 py-1 text-xs font-bold text-white">
-                  Track ({tableOrders.length})
-                </span>
+          {/* Popular Dishes Horizontal Showcase */}
+          {menu.length > 0 && (
+            <div>
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-extrabold tracking-tight text-slate-900 dark:text-white">
+                  Popular Dishes
+                </h3>
+                <button
+                  onClick={() => setActiveTab('menu')}
+                  className="inline-flex items-center gap-0.5 text-xs font-bold text-orange-600 hover:underline dark:text-orange-400"
+                >
+                  View All <ChevronRight className="h-3.5 w-3.5" />
+                </button>
               </div>
-            )}
+              <div className="mt-2.5 flex gap-3 overflow-x-auto pb-2 no-scrollbar">
+                {menu
+                  .filter((m) => m.available !== false)
+                  .slice(0, 6)
+                  .map((item, idx) => {
+                    const qty = cart[item.id] || 0;
+                    const emoji = DISH_EMOJI[item.categoryId] || '🍽️';
+                    return (
+                      <div
+                        key={item.id}
+                        className="flex w-40 shrink-0 flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-2.5 shadow-xs dark:border-white/10 dark:bg-[#17171D]"
+                      >
+                        <div onClick={() => openDishDetail(item)} className="cursor-pointer">
+                          <div className="relative flex h-24 items-center justify-center rounded-xl bg-gradient-to-br from-[#FFF4E8] to-[#FDE6CE] text-4xl dark:from-orange-500/15 dark:to-amber-500/10">
+                            {emoji}
+                            <span
+                              className={`absolute left-2 top-2 rounded-md px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide text-white ${
+                                idx === 0
+                                  ? 'bg-[#B91C1C]'
+                                  : idx === 1
+                                    ? 'bg-amber-500 text-slate-950'
+                                    : 'bg-orange-600'
+                              }`}
+                            >
+                              {idx === 0 ? 'Bestseller' : idx === 1 ? 'Popular' : item.veg ? 'Pure Veg' : 'Special'}
+                            </span>
+                            <span
+                              className={`absolute right-2 top-2 h-2.5 w-2.5 rounded-xs border ${
+                                item.veg ? 'border-emerald-600 bg-emerald-500' : 'border-red-600 bg-red-500'
+                              }`}
+                            />
+                          </div>
+                          <h4 className="mt-2 line-clamp-1 text-xs font-extrabold text-slate-900 dark:text-white">
+                            {item.name}
+                          </h4>
+                          <p className="mt-0.5 text-[10px] text-amber-500 font-bold">
+                            ★★★★★ <span className="text-slate-400 font-medium">4.8</span>
+                          </p>
+                        </div>
+
+                        <div className="mt-2 flex items-center justify-between">
+                          <span className="text-sm font-black text-slate-900 dark:text-white">
+                            {hotel.currency}
+                            {item.price}
+                          </span>
+                          {qty === 0 ? (
+                            <button
+                              onClick={() => updateQty(item.id, 1)}
+                              className="flex h-7 w-7 items-center justify-center rounded-full bg-orange-600 text-white shadow-xs hover:bg-orange-700 active:scale-95 transition"
+                            >
+                              <Plus className="h-4 w-4" />
+                            </button>
+                          ) : (
+                            <div className="flex items-center gap-1 rounded-full bg-orange-600 px-2 py-0.5 text-white">
+                              <button onClick={() => updateQty(item.id, -1)}>
+                                <Minus className="h-3 w-3" />
+                              </button>
+                              <span className="text-xs font-bold">{qty}</span>
+                              <button onClick={() => updateQty(item.id, 1)}>
+                                <Plus className="h-3 w-3" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+              </div>
+            </div>
+          )}
+
+          {/* Active Order Live Strip */}
+          {tableOrders.length > 0 && (
+            <div
+              onClick={() => setActiveTab('orders')}
+              className="flex cursor-pointer items-center justify-between rounded-2xl border border-orange-200 bg-gradient-to-r from-orange-50 to-amber-50 p-3.5 shadow-2xs dark:border-orange-500/30 dark:from-orange-500/15 dark:to-amber-500/10"
+            >
+              <div>
+                <p className="text-xs font-extrabold text-orange-900 dark:text-orange-200">
+                  Live Orders on Table #{tableNumber}
+                </p>
+                <p className="mt-0.5 text-[11px] text-orange-700 dark:text-orange-300/80">
+                  Tap to track kitchen preparation &amp; bill
+                </p>
+              </div>
+              <span className="rounded-full bg-orange-600 px-3 py-1 text-xs font-extrabold text-white shadow-xs">
+                Track ({tableOrders.length})
+              </span>
+            </div>
+          )}
+
+          {/* Secondary Table Services Strip */}
+          <div className="grid grid-cols-2 gap-3">
+            <button
+              onClick={() => setActiveTab('staff')}
+              className="flex items-center gap-2.5 rounded-2xl border border-slate-200/80 bg-white p-3 text-left shadow-2xs transition active:scale-98 dark:border-white/10 dark:bg-[#17171D]"
+            >
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-orange-100 text-orange-600 dark:bg-orange-500/20 dark:text-orange-400">
+                <UserRoundCheck className="h-5 w-5" />
+              </div>
+              <div>
+                <p className="text-xs font-extrabold text-slate-900 dark:text-white">Call Staff</p>
+                <p className="text-[10px] text-slate-500 dark:text-slate-400">Water, cleaning, waiter</p>
+              </div>
+            </button>
+            <button
+              onClick={() => setActiveTab('feedback')}
+              className="flex items-center gap-2.5 rounded-2xl border border-slate-200/80 bg-white p-3 text-left shadow-2xs transition active:scale-98 dark:border-white/10 dark:bg-[#17171D]"
+            >
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-600 dark:bg-amber-500/20 dark:text-amber-400">
+                <Star className="h-5 w-5" />
+              </div>
+              <div>
+                <p className="text-xs font-extrabold text-slate-900 dark:text-white">Rate Dining</p>
+                <p className="text-[10px] text-slate-500 dark:text-slate-400">Share quick feedback</p>
+              </div>
+            </button>
           </div>
         </div>
       )}
 
       {/* TAB 2: MENU & ADD TO CART */}
       {activeTab === 'menu' && (
-        <div className="px-4 pt-4">
-          {/* Search Bar */}
-          <div className="relative">
-            <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search for dishes..."
-              className="w-full rounded-2xl border border-slate-200 bg-white py-2.5 pl-10 pr-4 text-sm text-slate-900 shadow-2xs focus:border-orange-400 focus:outline-none dark:border-white/15 dark:bg-[#17171D] dark:text-white dark:placeholder-slate-500"
-            />
-          </div>
-
-          {/* Category Pills */}
-          <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
+        <div className="px-4 pt-3.5">
+          {/* Search + Veg Filter Bar */}
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1">
+              <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search for dishes..."
+                className="w-full rounded-2xl border border-slate-200/80 bg-white py-2.5 pl-10 pr-4 text-sm text-slate-900 shadow-2xs focus:border-orange-400 focus:outline-none dark:border-white/10 dark:bg-[#17171D] dark:text-white dark:placeholder-slate-500"
+              />
+            </div>
             <button
-              onClick={() => setActiveCategory('all')}
-              className={`shrink-0 rounded-full px-4 py-1.5 text-xs font-bold transition ${
-                activeCategory === 'all'
-                  ? 'bg-orange-500 text-white shadow-xs'
-                  : 'border border-slate-200 bg-white text-slate-700 dark:border-white/15 dark:bg-[#17171D] dark:text-slate-300'
+              type="button"
+              onClick={() => setVegOnly((v) => !v)}
+              className={`flex h-10 items-center gap-1.5 rounded-2xl border px-3 text-xs font-extrabold shadow-2xs transition ${
+                vegOnly
+                  ? 'border-emerald-500 bg-emerald-500 text-white'
+                  : 'border-slate-200/80 bg-white text-slate-700 hover:bg-slate-50 dark:border-white/10 dark:bg-[#17171D] dark:text-slate-200'
               }`}
             >
-              All
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              {vegOnly ? 'Veg' : 'Filter'}
+            </button>
+          </div>
+
+          {/* Circular Category Selector */}
+          <div className="mt-3.5 flex gap-3.5 overflow-x-auto pb-1 no-scrollbar">
+            <button
+              onClick={() => setActiveCategory('all')}
+              className="flex shrink-0 flex-col items-center gap-1"
+            >
+              <div
+                className={`flex h-12 w-12 items-center justify-center rounded-full border text-xl transition ${
+                  activeCategory === 'all'
+                    ? 'border-orange-500 bg-orange-100 ring-2 ring-orange-400/40 dark:bg-orange-500/20'
+                    : 'border-slate-200/80 bg-white dark:border-white/10 dark:bg-[#17171D]'
+                }`}
+              >
+                🍽️
+              </div>
+              <span
+                className={`text-[10px] font-bold ${
+                  activeCategory === 'all' ? 'text-orange-600 dark:text-orange-400' : 'text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                All
+              </span>
             </button>
             {categories.map((cat) => (
               <button
                 key={cat.id}
                 onClick={() => setActiveCategory(cat.id)}
-                className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
-                  activeCategory === cat.id
-                    ? 'bg-orange-500 text-white shadow-xs'
-                    : 'border border-slate-200 bg-white text-slate-700 dark:border-white/15 dark:bg-[#17171D] dark:text-slate-300'
-                }`}
+                className="flex shrink-0 flex-col items-center gap-1"
               >
-                {cat.icon} {cat.name}
+                <div
+                  className={`flex h-12 w-12 items-center justify-center rounded-full border text-xl transition ${
+                    activeCategory === cat.id
+                      ? 'border-orange-500 bg-orange-100 ring-2 ring-orange-400/40 dark:bg-orange-500/20'
+                      : 'border-slate-200/80 bg-white dark:border-white/10 dark:bg-[#17171D]'
+                  }`}
+                >
+                  {cat.icon || '🥘'}
+                </div>
+                <span
+                  className={`max-w-[60px] truncate text-[10px] font-bold ${
+                    activeCategory === cat.id
+                      ? 'text-orange-600 dark:text-orange-400'
+                      : 'text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  {cat.name}
+                </span>
               </button>
             ))}
           </div>
 
-          {/* Menu Grid (2-column compact cards matching Image 1) */}
+          {/* Menu Grid (Clean 2-Column Cards) */}
           {filteredMenu.length === 0 ? (
             <div className="mt-6 rounded-3xl border border-dashed border-slate-300 bg-white p-8 text-center dark:border-white/15 dark:bg-[#17171D]">
               <UtensilsCrossed className="mx-auto h-10 w-10 text-slate-300 dark:text-slate-600" />
@@ -1613,67 +1824,80 @@ export default function CustomerPanel({
                 {menu.length === 0 ? 'Menu is loading or empty' : 'No matching dishes found'}
               </p>
               <p className="mt-1 text-xs text-slate-400">
-                {search || activeCategory !== 'all' ? 'Try clearing search or selecting All categories.' : 'Please ask staff to refresh menu items.'}
+                {search || activeCategory !== 'all' || vegOnly
+                  ? 'Try clearing search, veg filter, or selecting All categories.'
+                  : 'Please ask staff to refresh menu items.'}
               </p>
             </div>
           ) : (
             <div className="mt-4 grid grid-cols-2 gap-3">
-            {filteredMenu.map((item) => {
-              const qty = cart[item.id] || 0;
-              const emoji = DISH_EMOJI[item.categoryId] || '🍽️';
-              return (
-                <div
-                  key={item.id}
-                  className={`flex flex-col justify-between rounded-2xl border border-slate-100 bg-white p-3 shadow-xs dark:border-white/10 dark:bg-[#17171D] ${
-                    !item.available ? 'opacity-50' : ''
-                  }`}
-                >
-                  <div onClick={() => item.available && openDishDetail(item)} className="cursor-pointer">
-                    <div className="relative flex h-24 items-center justify-center rounded-xl bg-gradient-to-br from-orange-50 to-amber-100 text-4xl dark:from-orange-500/15 dark:to-amber-500/10">
-                      {emoji}
-                      <span
-                        className={`absolute left-2 top-2 h-3 w-3 rounded-xs border ${
-                          item.veg ? 'border-emerald-600 bg-emerald-500' : 'border-red-600 bg-red-500'
-                        }`}
-                      />
-                    </div>
-                    <h3 className="mt-2.5 line-clamp-1 text-xs font-extrabold text-slate-900 dark:text-white">{item.name}</h3>
-                    <div className="mt-0.5 flex items-center gap-1 text-[10px] text-amber-500 font-bold">
-                      ★ 4.8 <span className="text-slate-400 font-normal">• Tap for details</span>
-                    </div>
-                  </div>
-
-                  <div className="mt-2.5 flex items-center justify-between">
-                    <span className="text-sm font-extrabold text-slate-900 dark:text-white">
-                      {hotel.currency}
-                      {item.price}
-                    </span>
-
-                    {!item.available ? (
-                      <span className="text-[10px] font-bold text-slate-400">Sold out</span>
-                    ) : qty === 0 ? (
-                      <button
-                        onClick={() => updateQty(item.id, 1)}
-                        className="flex h-7 w-7 items-center justify-center rounded-full bg-orange-500 text-white shadow-xs hover:bg-orange-600"
-                      >
-                        <Plus className="h-4 w-4" />
-                      </button>
-                    ) : (
-                      <div className="flex items-center gap-1.5 rounded-full bg-orange-500 px-2 py-1 text-white">
-                        <button onClick={() => updateQty(item.id, -1)}>
-                          <Minus className="h-3 w-3" />
-                        </button>
-                        <span className="text-xs font-bold">{qty}</span>
-                        <button onClick={() => updateQty(item.id, 1)}>
-                          <Plus className="h-3 w-3" />
-                        </button>
+              {filteredMenu.map((item, idx) => {
+                const qty = cart[item.id] || 0;
+                const emoji = DISH_EMOJI[item.categoryId] || '🍽️';
+                return (
+                  <div
+                    key={item.id}
+                    className={`flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-2.5 shadow-xs dark:border-white/10 dark:bg-[#17171D] ${
+                      !item.available ? 'opacity-50' : ''
+                    }`}
+                  >
+                    <div onClick={() => item.available && openDishDetail(item)} className="cursor-pointer">
+                      <div className="relative flex h-24 items-center justify-center rounded-xl bg-gradient-to-br from-[#FFF4E8] to-[#FDE6CE] text-4xl dark:from-orange-500/15 dark:to-amber-500/10">
+                        {emoji}
+                        {idx < 2 && (
+                          <span
+                            className={`absolute left-2 top-2 rounded-md px-1.5 py-0.5 text-[9px] font-black uppercase text-white ${
+                              idx === 0 ? 'bg-[#B91C1C]' : 'bg-amber-500 text-slate-950'
+                            }`}
+                          >
+                            {idx === 0 ? 'Bestseller' : 'Popular'}
+                          </span>
+                        )}
+                        <span
+                          className={`absolute right-2 top-2 h-3 w-3 rounded-xs border ${
+                            item.veg ? 'border-emerald-600 bg-emerald-500' : 'border-red-600 bg-red-500'
+                          }`}
+                        />
                       </div>
-                    )}
+                      <h3 className="mt-2.5 line-clamp-1 text-xs font-extrabold text-slate-900 dark:text-white">
+                        {item.name}
+                      </h3>
+                      <div className="mt-0.5 flex items-center gap-1 text-[10px] text-amber-500 font-bold">
+                        ★ 4.8 <span className="text-slate-400 font-normal">• Tap for details</span>
+                      </div>
+                    </div>
+
+                    <div className="mt-2.5 flex items-center justify-between">
+                      <span className="text-sm font-black text-slate-900 dark:text-white">
+                        {hotel.currency}
+                        {item.price}
+                      </span>
+
+                      {!item.available ? (
+                        <span className="text-[10px] font-bold text-slate-400">Sold out</span>
+                      ) : qty === 0 ? (
+                        <button
+                          onClick={() => updateQty(item.id, 1)}
+                          className="flex h-7 w-7 items-center justify-center rounded-full bg-orange-600 text-white shadow-xs hover:bg-orange-700 active:scale-95 transition"
+                        >
+                          <Plus className="h-4 w-4" />
+                        </button>
+                      ) : (
+                        <div className="flex items-center gap-1.5 rounded-full bg-orange-600 px-2 py-1 text-white">
+                          <button onClick={() => updateQty(item.id, -1)}>
+                            <Minus className="h-3 w-3" />
+                          </button>
+                          <span className="text-xs font-bold">{qty}</span>
+                          <button onClick={() => updateQty(item.id, 1)}>
+                            <Plus className="h-3 w-3" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
           )}
         </div>
       )}
@@ -2004,12 +2228,12 @@ export default function CustomerPanel({
         </div>
       )}
 
-      {/* Floating Cart Bar on Menu Tab */}
-      {cartCount > 0 && !cartOpen && activeTab === 'menu' && (
-        <div className="fixed bottom-20 left-1/2 z-30 w-[92%] max-w-md -translate-x-1/2 px-2">
+      {/* Floating Cart Bar on Menu / Home Tab */}
+      {cartCount > 0 && !cartOpen && (activeTab === 'menu' || activeTab === 'home') && (
+        <div className="fixed bottom-24 left-1/2 z-30 w-[92%] max-w-md -translate-x-1/2 px-2">
           <button
             onClick={() => setCartOpen(true)}
-            className="flex w-full items-center justify-between rounded-full bg-[#141414] px-5 py-3 text-white shadow-xl border border-white/10"
+            className="flex w-full items-center justify-between rounded-2xl bg-[#141414] px-4 py-3 text-white shadow-xl border border-white/10"
           >
             <div className="text-left">
               <p className="text-[11px] text-slate-300">{cartCount} item(s) added</p>
@@ -2025,30 +2249,74 @@ export default function CustomerPanel({
         </div>
       )}
 
-      {/* Fixed Bottom Navigation Bar (Matches Mockup) */}
-      <nav className="no-print fixed bottom-0 left-1/2 z-40 flex w-full max-w-md -translate-x-1/2 items-center justify-around border-t border-slate-200 bg-white px-2 py-2 shadow-lg dark:border-white/10 dark:bg-[#141418]">
-        {[
-          { id: 'home', label: 'Home', icon: Home },
-          { id: 'menu', label: 'Menu', icon: UtensilsCrossed },
-          { id: 'orders', label: 'Orders', icon: ClipboardList },
-          { id: 'staff', label: 'Call Staff', icon: UserRoundCheck },
-          { id: 'feedback', label: 'Feedback', icon: Star }
-        ].map((nav) => {
-          const Icon = nav.icon;
-          const active = activeTab === nav.id;
-          return (
-            <button
-              key={nav.id}
-              onClick={() => setActiveTab(nav.id)}
-              className={`flex flex-col items-center gap-0.5 rounded-xl px-3 py-1 transition ${
-                active ? 'text-orange-500' : 'text-slate-400 hover:text-slate-600'
-              }`}
-            >
-              <Icon className="h-5 w-5" />
-              <span className="text-[10px] font-bold">{nav.label}</span>
-            </button>
-          );
-        })}
+      {/* Floating Curved-Notch Bottom Navigation Bar (Matches Reference Pill + Raised Center Button) */}
+      <nav className="no-print fixed bottom-3 left-1/2 z-40 w-[94%] max-w-md -translate-x-1/2">
+        <div className="relative flex items-end justify-around rounded-[28px] border border-slate-200/80 bg-white/95 px-2 pb-2 pt-2 shadow-[0_12px_36px_rgba(15,23,42,0.16)] backdrop-blur-md dark:border-white/10 dark:bg-[#17171D]/95">
+          {/* Smooth Center Curve Bump */}
+          <svg
+            viewBox="0 0 120 18"
+            className="pointer-events-none absolute -top-[14px] left-1/2 h-[15px] w-[112px] -translate-x-1/2 fill-white/95 dark:fill-[#17171D]/95 drop-shadow-[0_-2px_4px_rgba(15,23,42,0.06)]"
+            aria-hidden="true"
+          >
+            <path d="M0,18 C22,18 32,0 60,0 C88,0 98,18 120,18 Z" />
+          </svg>
+
+          {[
+            { id: 'home', label: 'Home', icon: Home },
+            { id: 'menu', label: 'Menu', icon: LayoutGrid },
+            { id: 'orders', label: 'Orders', icon: ClipboardList, center: true },
+            { id: 'staff', label: 'Staff', icon: Bell },
+            { id: 'feedback', label: 'Review', icon: Star }
+          ].map((nav) => {
+            const Icon = nav.icon;
+            const active = activeTab === nav.id;
+            if (nav.center) {
+              return (
+                <button
+                  key={nav.id}
+                  onClick={() => setActiveTab(nav.id)}
+                  className="relative -mt-6 flex flex-col items-center gap-0.5 px-2 transition active:scale-95"
+                >
+                  <div
+                    className={`relative flex h-12 w-12 items-center justify-center rounded-full text-white shadow-[0_8px_20px_rgba(234,88,12,0.42)] ring-4 ring-[#FAF6F1] dark:ring-[#0D0D11] transition ${
+                      active
+                        ? 'bg-gradient-to-br from-orange-500 to-red-600 scale-105'
+                        : 'bg-gradient-to-br from-orange-500 to-orange-600 hover:brightness-105'
+                    }`}
+                  >
+                    <Icon className="h-5 w-5" />
+                    {tableOrders.length > 0 && (
+                      <span className="absolute -right-0.5 -top-0.5 flex h-4.5 min-w-[18px] items-center justify-center rounded-full bg-[#141414] px-1 text-[9px] font-black text-white ring-2 ring-white">
+                        {tableOrders.length}
+                      </span>
+                    )}
+                  </div>
+                  <span
+                    className={`text-[10px] font-extrabold ${
+                      active ? 'text-orange-600 dark:text-orange-400' : 'text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {nav.label}
+                  </span>
+                </button>
+              );
+            }
+            return (
+              <button
+                key={nav.id}
+                onClick={() => setActiveTab(nav.id)}
+                className={`flex flex-col items-center gap-0.5 rounded-2xl px-2.5 py-1 transition active:scale-95 ${
+                  active
+                    ? 'text-orange-600 dark:text-orange-400'
+                    : 'text-slate-400 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
+                }`}
+              >
+                <Icon className="h-5 w-5" />
+                <span className={`text-[10px] ${active ? 'font-extrabold' : 'font-semibold'}`}>{nav.label}</span>
+              </button>
+            );
+          })}
+        </div>
       </nav>
 
       {/* Dish Detail Sheet (Screen 3 from Image 1) */}
