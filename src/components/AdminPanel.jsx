@@ -553,10 +553,10 @@ export default function AdminPanel({
               </button>
               <button
                 type="button"
-                onClick={() => setShowHisabDetails((v) => !v)}
+                onClick={() => setHisabOpen((v) => !v)}
                 title="Today's Hisab & Galla"
                 className={`flex h-11 w-11 items-center justify-center rounded-full transition ${
-                  showHisabDetails ? 'bg-emerald-500/20 text-emerald-400' : 'text-slate-400 hover:bg-white/10 hover:text-white'
+                  hisabOpen ? 'bg-emerald-500/20 text-emerald-400' : 'text-slate-400 hover:bg-white/10 hover:text-white'
                 }`}
               >
                 <Wallet className="h-5 w-5" />
