@@ -1,5 +1,18 @@
-import React, { useState } from 'react';
-import { ChefHat, Clock, Volume2, VolumeX, ArrowLeft, CheckCircle2, BellRing } from 'lucide-react';
+import React, { useState, useMemo } from 'react';
+import {
+  ChefHat,
+  Clock,
+  Volume2,
+  VolumeX,
+  ArrowLeft,
+  CheckCircle2,
+  BellRing,
+  Flame,
+  Search,
+  LogOut,
+  Layers,
+  Utensils
+} from 'lucide-react';
 import { playChime, speakHindiAlert, attachAudioUnlock, isAudioSuspended, unlockAudioExplicit } from '../hooks/useScanQ';
 import PinLock from './PinLock';
 
@@ -179,14 +192,42 @@ export default function KitchenPanel({
   }
 
   // Kitchen Panel shows ONLY Admin-approved orders
+  const [searchQuery, setSearchQuery] = useState('');
   const allOrders = (state?.orders || []).filter((o) => o.adminApprovalStatus === 'approved');
   const pendingCount = allOrders.filter((o) => o.orderStatus === 'placed').length;
+  const preparingCount = allOrders.filter((o) => o.orderStatus === 'preparing').length;
+  const readyCount = allOrders.filter((o) => o.orderStatus === 'ready').length;
   const activeCount = allOrders.filter((o) => o.orderStatus !== 'delivered').length;
   const completedCount = allOrders.filter((o) => o.orderStatus === 'delivered').length;
+
+  const batchItems = useMemo(() => {
+    const map = {};
+    allOrders
+      .filter((o) => o.orderStatus === 'placed' || o.orderStatus === 'preparing')
+      .forEach((o) => {
+        (o.items || []).forEach((it) => {
+          map[it.name] = (map[it.name] || 0) + (Number(it.qty) || 1);
+        });
+      });
+    return Object.entries(map)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6);
+  }, [allOrders]);
+
   const orders = allOrders.filter((o) => {
-    if (filter === 'pending') return o.orderStatus === 'placed';
-    if (filter === 'active') return o.orderStatus !== 'delivered';
-    return o.orderStatus === 'delivered';
+    if (filter === 'pending' && o.orderStatus !== 'placed') return false;
+    else if (filter === 'preparing' && o.orderStatus !== 'preparing') return false;
+    else if (filter === 'ready' && o.orderStatus !== 'ready') return false;
+    else if (filter === 'active' && o.orderStatus === 'delivered') return false;
+    else if (filter === 'delivered' && o.orderStatus !== 'delivered') return false;
+    if (searchQuery.trim()) {
+      const q = searchQuery.trim().toLowerCase();
+      const matchTable = String(o.tableNumber).includes(q) || `table ${o.tableNumber}`.includes(q);
+      const matchId = String(o.id || '').toLowerCase().includes(q);
+      const matchDish = (o.items || []).some((it) => it.name.toLowerCase().includes(q));
+      if (!matchTable && !matchId && !matchDish) return false;
+    }
+    return true;
   });
   const pendingRequests = (state?.serviceRequests || []).filter((s) => s.status === 'pending');
   const etaOptions = [5, 10, 15, 20, 30];
@@ -204,96 +245,242 @@ export default function KitchenPanel({
   };
 
   return (
-    <div className="min-h-screen bg-[#141414] text-white">
-      <header className="sticky top-0 z-20 border-b border-white/10 bg-[#141414]/95 px-4 py-3 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
+    <div className="min-h-screen bg-[#09080E] text-white bg-[radial-gradient(ellipse_at_top_left,rgba(168,85,247,0.14),transparent_48%),radial-gradient(ellipse_at_bottom_right,rgba(249,115,22,0.10),transparent_45%)]">
+      <div className="mx-auto flex max-w-[1440px] gap-5 p-3 sm:p-5">
+        {/* 2026 Dark Glass Left Sidebar (Desktop) */}
+        <aside className="hidden lg:flex flex-col justify-between sticky top-5 h-[calc(100vh-2.5rem)] w-60 shrink-0 rounded-[28px] border border-white/10 bg-[#110F1A]/90 p-4 backdrop-blur-xl shadow-2xl">
+          <div>
+            <div className="flex items-center gap-2.5 px-2 py-1">
+              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-purple-500 to-orange-500 text-white shadow-md">
+                <ChefHat className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="truncate text-sm font-extrabold tracking-tight">
+                  Scan<span className="text-purple-300">Q</span> KDS
+                </h2>
+                <p className="truncate text-[10px] text-slate-400">
+                  <span className={connected ? 'text-emerald-400' : 'text-red-400'}>
+                    {connected ? '● Live Sync' : '○ Reconnecting'}
+                  </span>
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-6 space-y-1.5">
+              {[
+                { id: 'active', label: 'All Active KOTs', icon: Layers, count: activeCount },
+                { id: 'pending', label: 'New / Waiting', icon: BellRing, count: pendingCount },
+                { id: 'preparing', label: 'Cooking Now', icon: Flame, count: preparingCount },
+                { id: 'ready', label: 'Ready to Serve', icon: Utensils, count: readyCount },
+                { id: 'delivered', label: 'Completed', icon: CheckCircle2, count: completedCount }
+              ].map((nav) => {
+                const Icon = nav.icon;
+                const active = filter === nav.id;
+                return (
+                  <button
+                    key={nav.id}
+                    onClick={() => setFilter(nav.id)}
+                    className={`flex w-full items-center justify-between rounded-2xl px-3.5 py-2.5 text-xs font-bold transition ${
+                      active
+                        ? 'border border-purple-400/35 bg-gradient-to-r from-purple-500/30 via-fuchsia-500/15 to-transparent text-white shadow-sm'
+                        : 'text-slate-400 hover:bg-white/5 hover:text-white'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <Icon className={`h-4 w-4 ${active ? 'text-purple-300' : 'text-slate-500'}`} />
+                      {nav.label}
+                    </span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                        active ? 'bg-purple-500/40 text-purple-100' : 'bg-white/10 text-slate-300'
+                      }`}
+                    >
+                      {nav.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="space-y-1.5 border-t border-white/10 pt-3">
             <button
               onClick={() => {
                 setExitPin('');
                 setExitError('');
                 setExitModalOpen(true);
               }}
-              className="rounded-xl bg-white/10 p-2 text-slate-200 hover:bg-white/20"
-              title="Exit Kitchen (Admin PIN required)"
+              className="flex w-full items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-xs font-bold text-slate-400 hover:bg-white/5 hover:text-white transition"
             >
-              <ArrowLeft className="h-4 w-4" />
+              <ArrowLeft className="h-4 w-4" /> Exit (Admin PIN)
             </button>
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-orange-500 text-white">
-              <ChefHat className="h-6 w-6" />
-            </div>
-            <div>
-              <h1 className="text-base font-extrabold sm:text-lg">
-                Scan<span className="text-orange-400">Q</span> Kitchen Display (KDS)
-              </h1>
-              <p className="text-xs text-slate-400">
-                {state?.hotel?.name} •{' '}
-                <span className={connected ? 'text-emerald-400' : 'text-red-400'}>
-                  {connected ? '● Live Synced' : '○ Reconnecting...'}
-                </span>
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <div className="flex rounded-full bg-white/10 p-1 text-xs">
-              <button
-                onClick={() => setFilter('pending')}
-                className={`rounded-full px-3.5 py-1.5 font-bold ${
-                  filter === 'pending' ? 'bg-red-500 text-white' : 'text-slate-300'
-                }`}
-              >
-                Pending ({pendingCount})
-              </button>
-              <button
-                onClick={() => setFilter('active')}
-                className={`rounded-full px-3.5 py-1.5 font-bold ${
-                  filter === 'active' ? 'bg-orange-500 text-white' : 'text-slate-300'
-                }`}
-              >
-                Active ({activeCount})
-              </button>
-              <button
-                onClick={() => setFilter('delivered')}
-                className={`rounded-full px-3.5 py-1.5 font-bold ${
-                  filter === 'delivered' ? 'bg-emerald-500 text-slate-950' : 'text-slate-300'
-                }`}
-              >
-                Completed ({completedCount})
-              </button>
-            </div>
-
-            {/* High-Visibility Sound ON / OFF Switch */}
             <button
-              onClick={toggleSound}
-              className={`flex items-center gap-2 rounded-full px-4 py-2 text-xs font-black transition-all shadow-sm active:scale-95 ${
-                soundOn
-                  ? 'bg-emerald-500 text-slate-950 ring-2 ring-emerald-400/50 hover:bg-emerald-400'
-                  : 'bg-red-500/20 text-red-300 border border-red-500/40 hover:bg-red-500/30'
-              }`}
-              title={soundOn ? 'Click to Mute Sound' : 'Click to Turn On Sound'}
+              onClick={() => {
+                sessionStorage.removeItem('scanq_kitchen');
+                sessionStorage.removeItem(`scanq_auth_kitchen_${slug}`);
+                setUnlocked(false);
+              }}
+              className="flex w-full items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-xs font-bold text-red-300/80 hover:bg-red-500/15 hover:text-red-200 transition"
             >
-              {soundOn ? (
-                <>
-                  <span className="relative flex h-2.5 w-2.5">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-slate-950 opacity-75"></span>
-                    <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-slate-950"></span>
-                  </span>
-                  <Volume2 className="h-4 w-4" />
-                  <span>Sound: ON</span>
-                </>
-              ) : (
-                <>
-                  <VolumeX className="h-4 w-4 text-red-400" />
-                  <span>Sound: OFF</span>
-                </>
-              )}
+              <LogOut className="h-4 w-4" /> Lock KDS
             </button>
           </div>
-        </div>
-      </header>
+        </aside>
 
-      <main className="mx-auto max-w-7xl p-4">
+        {/* Right Main 2026 Glass KDS Workspace */}
+        <div className="min-w-0 flex-1">
+          {/* Top Glass Header */}
+          <header className="sticky top-3 z-20 mb-4 rounded-3xl border border-white/10 bg-[#12101B]/90 px-4 py-3 backdrop-blur-xl shadow-xl">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={() => {
+                    setExitPin('');
+                    setExitError('');
+                    setExitModalOpen(true);
+                  }}
+                  className="lg:hidden rounded-xl bg-white/10 p-2 text-slate-200 hover:bg-white/20"
+                  title="Exit Kitchen (Admin PIN required)"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                </button>
+                <div>
+                  <h1 className="text-base font-extrabold tracking-tight sm:text-lg">
+                    Kitchen Command, <span className="text-purple-300">{state?.hotel?.name || 'Chef'}</span>
+                  </h1>
+                  <p className="text-[11px] text-slate-400">
+                    Live Order Queue •{' '}
+                    <span className={connected ? 'text-emerald-400 font-semibold' : 'text-red-400'}>
+                      {connected ? '● Real-time Synced' : '○ Reconnecting...'}
+                    </span>
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {/* Search KOTs */}
+                <div className="relative">
+                  <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search Table # or dish..."
+                    className="w-44 sm:w-56 rounded-full border border-white/10 bg-white/5 py-1.5 pl-8 pr-3 text-xs text-white placeholder-slate-400 focus:border-purple-400/50 focus:outline-none"
+                  />
+                </div>
+
+                {/* High-Visibility Sound ON / OFF Switch */}
+                <button
+                  onClick={toggleSound}
+                  className={`flex items-center gap-2 rounded-full px-4 py-1.5 text-xs font-black transition-all shadow-sm active:scale-95 ${
+                    soundOn
+                      ? 'bg-emerald-500 text-slate-950 ring-2 ring-emerald-400/40 hover:bg-emerald-400'
+                      : 'bg-red-500/20 text-red-300 border border-red-500/40 hover:bg-red-500/30'
+                  }`}
+                  title={soundOn ? 'Click to Mute Sound' : 'Click to Turn On Sound'}
+                >
+                  {soundOn ? (
+                    <>
+                      <span className="relative flex h-2 w-2">
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-slate-950 opacity-75"></span>
+                        <span className="relative inline-flex rounded-full h-2 w-2 bg-slate-950"></span>
+                      </span>
+                      <Volume2 className="h-3.5 w-3.5" />
+                      <span>Sound: ON</span>
+                    </>
+                  ) : (
+                    <>
+                      <VolumeX className="h-3.5 w-3.5 text-red-400" />
+                      <span>Sound: OFF</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {/* Mobile Filter Strip */}
+            <div className="mt-2.5 flex lg:hidden gap-1.5 overflow-x-auto pb-0.5 text-xs">
+              {[
+                { id: 'pending', label: `New (${pendingCount})` },
+                { id: 'active', label: `Active (${activeCount})` },
+                { id: 'preparing', label: `Cooking (${preparingCount})` },
+                { id: 'ready', label: `Ready (${readyCount})` },
+                { id: 'delivered', label: `Done (${completedCount})` }
+              ].map((pill) => (
+                <button
+                  key={pill.id}
+                  onClick={() => setFilter(pill.id)}
+                  className={`shrink-0 rounded-full px-3 py-1 font-bold transition ${
+                    filter === pill.id
+                      ? 'bg-purple-500/35 text-purple-100 border border-purple-400/40'
+                      : 'bg-white/5 text-slate-400 border border-white/10'
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              ))}
+            </div>
+          </header>
+
+          {/* 2026 Bento KDS Overview Row */}
+          <div className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div
+              onClick={() => setFilter('pending')}
+              className="cursor-pointer rounded-2xl border border-white/10 bg-[#13111C]/90 p-4 backdrop-blur-md hover:border-orange-400/40 transition"
+            >
+              <p className="text-[11px] font-bold text-slate-400">New / Waiting KOTs</p>
+              <div className="mt-1 flex items-baseline justify-between">
+                <p className="text-2xl font-black text-orange-400">{pendingCount}</p>
+                <span className="rounded-full bg-orange-500/15 px-2 py-0.5 text-[10px] font-bold text-orange-300">
+                  Needs Action
+                </span>
+              </div>
+            </div>
+            <div
+              onClick={() => setFilter('preparing')}
+              className="cursor-pointer rounded-2xl border border-white/10 bg-[#13111C]/90 p-4 backdrop-blur-md hover:border-purple-400/40 transition"
+            >
+              <p className="text-[11px] font-bold text-slate-400">Cooking on Stove</p>
+              <div className="mt-1 flex items-baseline justify-between">
+                <p className="text-2xl font-black text-purple-300">{preparingCount}</p>
+                <span className="rounded-full bg-purple-500/15 px-2 py-0.5 text-[10px] font-bold text-purple-200">
+                  In Progress
+                </span>
+              </div>
+            </div>
+            <div
+              onClick={() => setFilter('ready')}
+              className="cursor-pointer rounded-2xl border border-white/10 bg-[#13111C]/90 p-4 backdrop-blur-md hover:border-emerald-400/40 transition"
+            >
+              <p className="text-[11px] font-bold text-slate-400">Ready at Pickup</p>
+              <div className="mt-1 flex items-baseline justify-between">
+                <p className="text-2xl font-black text-emerald-400">{readyCount}</p>
+                <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+                  Serve Now
+                </span>
+              </div>
+            </div>
+            <div className="rounded-2xl border border-purple-400/20 bg-gradient-to-br from-purple-500/15 via-[#13111C] to-[#13111C] p-4 backdrop-blur-md">
+              <p className="text-[11px] font-bold text-purple-200">🔥 Batch Prep Queue</p>
+              {batchItems.length === 0 ? (
+                <p className="mt-1.5 text-xs text-slate-400">All dishes caught up!</p>
+              ) : (
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {batchItems.slice(0, 4).map(([dishName, totalQty]) => (
+                    <span
+                      key={dishName}
+                      className="rounded-lg bg-white/10 px-2 py-0.5 text-[10px] font-bold text-slate-100"
+                    >
+                      {totalQty}x {dishName}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <main>
         {kitchenNotice && (
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-2.5 text-xs font-bold text-emerald-200">
             <span>{kitchenNotice}</span>
@@ -574,7 +761,9 @@ export default function KitchenPanel({
             ))}
           </div>
         )}
-      </main>
+          </main>
+        </div>
+      </div>
 
       {/* Anti-Tamper Exit Lock Modal */}
       {exitModalOpen && (
